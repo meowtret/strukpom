@@ -1,11 +1,11 @@
 # Struk Thermal
 
-Aplikasi cetak struk untuk printer thermal 58 mm dan 80 mm. Template: Toko, BBM, Kafe, Jasa, dan Ringkas.
+Aplikasi cetak struk untuk printer thermal 58 mm dan 80 mm. Ada sembilan format struk penjualan BBM untuk pom mini.
 
 Buka: https://meowtret.github.io/strukpom/
 
 - Nama usaha, alamat, dan logo diisi sendiri. Semua data tersimpan di browser pemakai, tidak dikirim ke server.
-- Nomor struk dan waktu terisi otomatis. Cetak ulang bertanda SALINAN.
+- Nomor nota dan waktu penjualan diisi sendiri. Struk yang dibuat lebih dari 15 menit setelah penjualan juga memuat waktu cetak. Cetak ulang bertanda SALINAN.
 - Cetak lewat Bluetooth (BLE), USB, RawBT (Android), printer sistem, atau simpan sebagai gambar. Pakai Chrome atau Edge.
 
 ## Mengubah aplikasi

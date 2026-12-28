@@ -18,14 +18,14 @@ textarea{resize:vertical}
 .btn{display:inline-flex;align-items:center;justify-content:center;font:inherit;font-size:.95rem;min-height:44px;padding:8px 14px;border:1px solid var(--line);border-radius:4px;background:#fff;color:var(--ink);cursor:pointer}
 .btn:hover{border-color:var(--aksen)}.btn:disabled{opacity:.5;cursor:default}
 .utama{background:var(--aksen);border-color:var(--aksen);color:#fff}
-#templates{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}
-#templates label{margin:0;padding:10px;border:1px solid var(--line);border-radius:4px;background:#fff;cursor:pointer;gap:0}
-#templates label:has(:checked){border-color:var(--aksen);box-shadow:inset 0 0 0 1px var(--aksen)}
-#templates label:has(:focus-visible){outline:3px solid #7ba7de}
-#templates input{position:absolute;opacity:0;width:1px;height:1px}#templates b{color:var(--ink);font-size:1rem}
-.item{display:grid;grid-template-columns:1fr 72px 84px 120px 44px;gap:0 8px;align-items:end;padding-bottom:12px;border-bottom:1px solid var(--line)}
-.item.bbm{grid-template-columns:1fr 140px 84px 110px 44px}
-#items{margin-bottom:12px}.item .btn{padding:0}
+#formats{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px}
+#formats label{margin:0;padding:6px;border:1px solid var(--line);border-radius:4px;background:#fff;cursor:pointer;color:var(--ink);text-align:center;gap:6px}
+#formats label:has(:checked){border-color:var(--aksen);box-shadow:inset 0 0 0 2px var(--aksen);font-weight:650}
+#formats label:has(:focus-visible){outline:3px solid #7ba7de}
+#formats input{position:absolute;opacity:0;width:1px;height:1px}
+#formats img{width:100%;height:150px;object-fit:contain;object-position:top;background:#fff}
+#sekarang{margin-top:10px}
+fieldset:disabled{opacity:.6}[hidden]{display:none!important}.ket{font-size:.88rem;color:var(--soft);margin:10px 0 0}
 #hasil{display:grid;gap:16px;align-content:start;position:sticky;top:16px;align-self:start}
 #kertas{max-height:62vh;overflow:auto;padding:16px;background:#cfd6dd;border-radius:6px;text-align:center}
 #pratinjau{max-width:100%;background:#fff;box-shadow:0 1px 4px #0003;vertical-align:top}
@@ -36,5 +36,4 @@ textarea{resize:vertical}
 .riw{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
 #cetak-img{display:none}
 @media(max-width:820px){main{grid-template-columns:minmax(0,1fr);padding:14px}#hasil{position:static}#kertas{max-height:none}}
-@media(max-width:560px){.item,.item.bbm{grid-template-columns:1fr 1fr 44px}.item label:first-child{grid-column:1/-1}.item label:nth-child(4){grid-column:1/3}}
 @media print{body{background:#fff}header,main{display:none}#cetak-img{display:block;margin:0 auto}}

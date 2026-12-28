@@ -1,151 +1,293 @@
-import {
-  calculateTotals, formatItemsBlock, formatKeyValueRow, formatTotalsBlock, getEffectiveColumns,
-  getPaperColumns, normalizeDocument, wrapText,
-  type AlignType, type ItemsBlock, type LineItem, type ReceiptBlock, type TextSize,
-  type ThermalDocument, type TotalsBlock, type TotalsResult,
-} from '@thermal-studio/core';
+import { encodeGsV0, sanitizeForEscPos, wrapText, type MonoBitmap } from '@thermal-studio/core';
 
-export type TemplateId = 'toko' | 'bbm' | 'kafe' | 'jasa' | 'ringkas';
-
-export const TEMPLATES: Record<TemplateId, { nama: string; ket: string; kolom: Array<[string, string]> }> = {
-  toko: { nama: 'Toko', ket: 'Warung, kios, eceran', kolom: [['kasir', 'Kasir']] },
-  bbm: { nama: 'BBM', ket: 'Liter, pompa, kendaraan', kolom: [['kasir', 'Operator'], ['pompa', 'Pompa'], ['kendaraan', 'No. kendaraan']] },
-  kafe: { nama: 'Kafe', ket: 'Meja, servis, pajak', kolom: [['kasir', 'Kasir'], ['meja', 'Meja']] },
-  jasa: { nama: 'Jasa', ket: 'Pelanggan, catatan', kolom: [['pelanggan', 'Pelanggan'], ['kasir', 'Petugas'], ['catatan', 'Catatan']] },
-  ringkas: { nama: 'Ringkas', ket: 'Hemat kertas', kolom: [] },
-};
+export type FormatId = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
+export type Kertas = 58 | 80;
+export type Kolom = 'shift' | 'pompa' | 'selang' | 'operator' | 'bayar' | 'plat' | 'odometer';
 
 export interface Usaha { nama: string; alamat: string; telepon: string; footer: string; logo: string }
-export interface Setelan { kertas: 58 | 80; template: TemplateId; potong: boolean }
+export interface Setelan { kertas: Kertas; format: FormatId; potong: boolean }
 export interface Transaksi {
   nomor: string;
-  waktu: string;
-  kolom: Record<string, string>;
-  items: LineItem[];
-  diskon: number;
-  servis: number;
-  pajak: number;
-  metode: string;
-  bayar: number;
+  waktu: number; // waktu penjualan (milidetik), diisi sendiri; 0 = belum diisi
+  dicetak: number; // waktu struk dicetak menurut jam perangkat
+  shift: string; pompa: string; selang: string; operator: string;
+  jenis: string; harga: number; liter: number; total: number;
+  bayar: number; plat: string; odometer: string;
 }
 
-export function hitung(t: Transaksi): TotalsResult {
-  return calculateTotals([itemsBlock(t, 58)], totalsBlock(t));
-}
+export const FORMAT_IDS: FormatId[] = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 
-function itemsBlock(t: Transaksi, kertas: 58 | 80): ItemsBlock {
-  return {
-    id: 'items', type: 'items', enabled: true, showHeader: kertas === 80,
-    layout: 'two-line', items: t.items,
-  };
-}
+/** Isian yang benar-benar tercetak di tiap format, selain jenis BBM, harga, dan liter. */
+export const KOLOM: Record<FormatId, Kolom[]> = {
+  1: ['pompa', 'selang', 'operator', 'plat'],
+  2: ['shift', 'pompa', 'operator', 'bayar', 'plat', 'odometer'],
+  3: ['shift', 'pompa', 'operator', 'bayar', 'plat'],
+  4: ['shift', 'pompa', 'operator', 'bayar', 'plat'],
+  5: ['pompa', 'plat'],
+  6: ['shift', 'pompa', 'operator', 'bayar', 'odometer'],
+  7: ['shift', 'pompa', 'operator', 'bayar', 'plat'],
+  8: ['pompa', 'selang', 'plat', 'odometer'],
+  9: ['pompa', 'selang', 'operator'],
+};
+export const PAKAI_LOGO: Record<FormatId, boolean> = { 1: true, 2: true, 3: true, 4: true, 5: false, 6: true, 7: true, 8: false, 9: true };
+export const PAKAI_TELEPON: Record<FormatId, boolean> = { 1: false, 2: false, 3: false, 4: false, 5: false, 6: false, 7: false, 8: true, 9: true };
 
-function totalsBlock(t: Transaksi): TotalsBlock {
-  return {
-    id: 'totals', type: 'totals', enabled: true, discount: t.diskon, discountType: 'fixed',
-    serviceChargeRate: t.servis, taxRate: t.pajak, taxLabel: 'Pajak', taxInclusive: false,
-    serviceBeforeTax: true, roundingStep: 0, showSubtotal: t.diskon > 0 || t.servis > 0 || t.pajak > 0,
-    paid: t.bayar, paymentLabel: t.metode, showChange: true,
-  };
-}
-
-export function buatDokumen(usaha: Usaha, setelan: Setelan, t: Transaksi, salinan = false): ThermalDocument {
-  const ringkas = setelan.template === 'ringkas';
-  const blocks: ReceiptBlock[] = [];
-  const teks = (id: string, content: string, align: AlignType, bold = false, size: TextSize = '1x1') => {
-    if (content.trim()) {
-      blocks.push({ id, type: 'text', enabled: true, content, align, bold, size, underline: false, invert: false });
-    }
-  };
-  const garis = (id: string, char: '-' | '=' = '-') => blocks.push({ id, type: 'divider', enabled: true, char });
-
-  if (usaha.logo && !ringkas) {
-    blocks.push({
-      id: 'logo', type: 'logo', enabled: true, src: usaha.logo, dither: 'floyd-steinberg',
-      threshold: 128, widthPx: setelan.kertas === 80 ? 240 : 160, invert: false, align: 'center',
-    });
-  }
-  teks('nama', usaha.nama, 'center', true, ringkas ? '1x1' : '2x2');
-  if (!ringkas) {
-    teks('alamat', usaha.alamat, 'center');
-    teks('telepon', usaha.telepon && `Telp. ${usaha.telepon}`, 'center');
-  }
-  if (salinan) teks('salinan', '*** SALINAN ***', 'center', true);
-  garis('g1');
-
-  const info: Array<[string, string]> = ringkas
-    ? [[t.nomor, t.waktu]]
-    : [['No.', t.nomor], ['Waktu', t.waktu]];
-  for (const [kunci, label] of TEMPLATES[setelan.template].kolom) {
-    const isi = t.kolom[kunci]?.trim();
-    if (isi && kunci !== 'catatan') info.push([label, isi]);
-  }
-  blocks.push({
-    id: 'info', type: 'kv', enabled: true,
-    rows: info.map(([left, right], i) => ({ id: `i${i}`, left, right })),
-  });
-  garis('g2');
-  blocks.push(itemsBlock(t, setelan.kertas));
-  const total = totalsBlock(t);
-  if (total.showSubtotal) garis('g3');
-  const kurang = hitung(t).grandTotal - t.bayar;
-  const kurangBayar = t.bayar > 0 && kurang > 0;
-  blocks.push({ ...total, showChange: !kurangBayar && t.metode === 'Tunai' });
-  if (kurangBayar) {
-    blocks.push({
-      id: 'kurang', type: 'kv', enabled: true,
-      rows: [{ id: 'k', left: 'Belum dibayar', right: rupiah(kurang), bold: true }],
-    });
-  }
-  if (setelan.template === 'jasa' && t.kolom.catatan?.trim()) {
-    garis('g4');
-    teks('catatan', `Catatan: ${t.kolom.catatan}`, 'left');
-  }
-  if (usaha.footer.trim()) garis('g5');
-  blocks.push({
-    id: 'cut', type: 'cut', enabled: true, footerMessage: usaha.footer, footerAlign: 'center',
-    feedLines: ringkas ? 2 : 3, cutMode: setelan.potong ? 'partial' : 'none',
-  });
-
-  return normalizeDocument({
-    id: 'struk', name: `Struk ${t.nomor}`, mode: 'receipt', blocks,
-    paper: { widthMm: setelan.kertas, printableWidthMm: setelan.kertas === 80 ? 72 : 48, dpi: 203, font: 'A', columns: 32 },
-  });
-}
-
-export function rupiah(n: number): string {
-  return `${n < 0 ? '-' : ''}Rp ${new Intl.NumberFormat('id-ID').format(Math.abs(Math.round(n)))}`;
-}
-
+type Ukuran = '1x1' | '1x2' | '2x2';
+type Rata = 'left' | 'center';
+export interface Potongan { teks: string; ukuran: Ukuran }
 export type Baris =
-  | { jenis: 'teks'; teks: string; align: AlignType; bold: boolean; size: TextSize }
-  | { jenis: 'logo' }
+  | { jenis: 'teks'; isi: Potongan[]; bold: boolean; rata: Rata }
+  | { jenis: 'logo'; rata: Rata }
+  | { jenis: 'garis'; kolom: number; tebal: number }
   | { jenis: 'spasi'; jumlah: number };
+export interface Struk { baris: Baris[]; kolom: number; font: 'A' | 'B'; lebarSel: number; lebar: number }
 
-/** Baris yang sama dengan keluaran ESC/POS; dipakai untuk pratinjau, gambar, dan cetak sistem. */
-export function susunBaris(doc: ThermalDocument): Baris[] {
-  const cols = getPaperColumns(doc.paper.widthMm, 'A');
-  const out: Baris[] = [];
-  const add = (teks: string, bold = false, align: AlignType = 'left', size: TextSize = '1x1') =>
-    out.push({ jenis: 'teks', teks, bold, align, size });
-  for (const b of doc.blocks) {
-    if (b.type === 'logo') out.push({ jenis: 'logo' });
-    if (b.type === 'text') {
-      wrapText(b.content, getEffectiveColumns(cols, b.size)).forEach((l) => add(l, b.bold, b.align, b.size));
+const HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+const BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+const dua = (n: number) => String(n).padStart(2, '0');
+
+/** Angka gaya 10,000 dan 1.5 */
+const koma = (n: number, min = 0) => new Intl.NumberFormat('en-US', { minimumFractionDigits: min, maximumFractionDigits: 2 }).format(n);
+/** Angka gaya 10.000 dan 1,5 */
+const titik = (n: number) => new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 }).format(n);
+export const rupiah = (n: number) => `Rp ${titik(Math.round(n))}`;
+
+export function susunStruk(u: Usaha, s: Setelan, t: Transaksi, salinan = false): Struk {
+  const f = s.format;
+  // Format 1 dan 4 lebih rapat, jadi memakai huruf kecil (Font B) di kertas 58 mm.
+  const font = s.kertas === 58 && (f === 1 || f === 4) ? 'B' : 'A';
+  const kolom = s.kertas === 80 ? 48 : font === 'B' ? 42 : 32;
+  const baris: Baris[] = [];
+  const tulis = (teks: string, o: { ukuran?: Ukuran; bold?: boolean; rata?: Rata } = {}) => {
+    const muat = o.ukuran === '2x2' ? kolom / 2 : kolom;
+    for (const l of wrapText(teks, muat)) {
+      baris.push({ jenis: 'teks', isi: [{ teks: l, ukuran: o.ukuran ?? '1x1' }], bold: o.bold ?? false, rata: o.rata ?? 'left' });
     }
-    if (b.type === 'kv') b.rows.forEach((r) => formatKeyValueRow(r.left, r.right, cols).forEach((l) => add(l, r.bold)));
-    if (b.type === 'divider') add(b.char.repeat(cols));
-    if (b.type === 'items') formatItemsBlock(b, cols, doc.currency).forEach((l) => add(l.text, l.bold));
-    if (b.type === 'totals') {
-      const items = doc.blocks.filter((x): x is ItemsBlock => x.type === 'items');
-      formatTotalsBlock(calculateTotals(items, b), b, cols, doc.currency).forEach((l) => add(l.text, l.bold));
+  };
+  /** Baris dengan spasi yang sudah diatur; dipakai apa adanya selama muat. */
+  const pas = (teks: string, bold = false, ukuran: Ukuran = '1x1') => {
+    if (teks.length > kolom) return tulis(teks, { bold, ukuran });
+    baris.push({ jenis: 'teks', isi: [{ teks, ukuran }], bold, rata: 'left' });
+  };
+  const jeda = () => baris.push({ jenis: 'spasi', jumlah: 1 });
+  const garis = (sisi = 0) => pas(' '.repeat(sisi) + '-'.repeat(kolom - sisi * 2));
+  const label = (nama: string, lebar: number, nilai: string) => pas(`${nama.padEnd(lebar)}: ${nilai}`);
+  const kanan = (kiri: string, nilai: string, sampai = kolom, bold = false, ukuran: Ukuran = '1x1') =>
+    pas(kiri + nilai.padStart(Math.max(nilai.length + 1, sampai - kiri.length)), bold, ukuran);
+  const kop = (rata: Rata, ukuran: Ukuran, bold = false, telp = '') => {
+    if (u.logo && PAKAI_LOGO[f]) baris.push({ jenis: 'logo', rata });
+    if (u.nama.trim()) tulis(u.nama, { ukuran, bold, rata });
+    if (u.alamat.trim()) tulis(u.alamat, { rata });
+    if (telp && u.telepon.trim()) tulis(`${telp} ${u.telepon}`, { rata });
+    if (salinan) tulis('*** SALINAN ***', { bold: true, rata });
+  };
+  const penutup = (rata: Rata, bawaan = 'TERIMA KASIH\nSAMPAI JUMPA') => {
+    // Struk yang dibuat menyusul memuat dua waktu: waktu penjualan dan waktu cetak.
+    if (menyusul(t)) {
+      const c = new Date(t.dicetak);
+      tulis(`Dicetak ${dua(c.getDate())}/${dua(c.getMonth() + 1)}/${c.getFullYear()} ${dua(c.getHours())}:${dua(c.getMinutes())}`, { rata });
     }
-    if (b.type === 'cut') {
-      if (b.footerMessage?.trim()) wrapText(b.footerMessage, cols).forEach((l) => add(l, false, 'center'));
-      out.push({ jenis: 'spasi', jumlah: b.feedLines });
+    tulis(u.footer.trim() || bawaan, { rata });
+  };
+
+  const d = new Date(t.waktu);
+  const ada = t.waktu > 0;
+  const jamPenuh = !ada ? '' : `${dua(d.getHours())}:${dua(d.getMinutes())}:${dua(d.getSeconds())}`;
+  const jam = !ada ? '' : `${d.getHours()}:${dua(d.getMinutes())}:${dua(d.getSeconds())}`;
+  const tgl = !ada ? '' : `${dua(d.getDate())}/${dua(d.getMonth() + 1)}/${d.getFullYear()}`;
+  const tglPanjang = !ada ? '' : `${HARI[d.getDay()]}, ${dua(d.getDate())} ${BULAN[d.getMonth()]} ${d.getFullYear()}`;
+  const kembali = t.bayar - t.total;
+  const no = t.nomor;
+
+  const shiftWaktu = () => {
+    pas(`${`Shift: ${t.shift}`.padEnd(13)}No. Trans: ${no}`);
+    pas(`Waktu: ${tgl} ${jam}`);
+  };
+  const tunai = (awalan: string, minus: boolean, denganKembali = true) => {
+    if (t.bayar <= 0) return;
+    pas('CASH');
+    kanan('', `${awalan}${koma(t.bayar)}`);
+    if (!denganKembali) return;
+    pas('CHANGE');
+    kanan('', `${minus && kembali > 0 ? '-' : ''}${awalan}${koma(kembali)}`);
+  };
+
+  if (f === 1) {
+    kop('left', '1x2');
+    tulis(`${tglPanjang} ${jam}`);
+    baris.push({ jenis: 'garis', kolom: 35, tebal: 2 });
+    label('Nomor Pompa', 13, t.pompa);
+    label('Nomor Selang', 13, t.selang);
+    label('Nomor Nota', 13, no);
+    label('Jenis BBM', 13, t.jenis);
+    kanan('Liter        :', koma(t.liter), 29);
+    kanan('Harga/liter  : Rp.', koma(t.harga), 29);
+    kanan('Total        : Rp.', koma(t.total), 29, false, '1x2');
+    baris.push({ jenis: 'garis', kolom: 35, tebal: 4 });
+    label('Operator', 13, t.operator);
+    label('Nomor Polisi', 13, t.plat);
+    penutup('left');
+  } else if (f === 2 || f === 3) {
+    if (f === 2) kop('center', '1x2'); else kop('center', '1x1', true);
+    shiftWaktu();
+    garis(1);
+    label('Pulau/Pompa', 11, t.pompa);
+    label('Nama Produk', 11, t.jenis);
+    label('Harga/Liter', 11, `Rp. ${koma(t.harga)}`);
+    label('Volume', 11, `(L) ${koma(t.liter)}`);
+    label('Total Harga', 11, `Rp. ${koma(t.total)}`);
+    label('Operator', 11, t.operator);
+    garis(1);
+    if (t.bayar > 0) { tunai('', true); garis(1); }
+    label('No. Plat', 11, t.plat);
+    if (f === 2) label('Odo/No. HP', 11, t.odometer);
+    garis(1);
+    penutup('center');
+  } else if (f === 4) {
+    kop('center', '1x2');
+    label('Shift', 12, t.shift);
+    label('No. Trans', 12, no);
+    label('Waktu', 12, ada ? `${d.getFullYear()}-${dua(d.getMonth() + 1)}-${dua(d.getDate())} ${jamPenuh}` : '');
+    garis();
+    label('Pulau/Pompa', 12, t.pompa);
+    label('Nama Produk', 12, t.jenis);
+    label('Harga/Liter', 12, `Rp. ${koma(t.harga)}`);
+    label('Volume', 12, `(L) ${koma(t.liter)}`);
+    label('Total Harga', 12, `Rp. ${koma(t.total)}`);
+    label('Operator', 12, t.operator);
+    garis();
+    if (t.bayar > 0) { tunai('Rp. ', false); garis(); }
+    label('No. Kend.', 12, t.plat);
+    garis();
+    penutup('center');
+  } else if (f === 5) {
+    kop('left', '1x2');
+    jeda();
+    kanan(tgl, jamPenuh.slice(0, 5));
+    pas(`Receipt No.:${no}`);
+    jeda();
+    kanan('Pump No.', t.pompa);
+    kanan('Grade', t.jenis);
+    kanan('Volume(L)', koma(t.liter));
+    kanan('Unit Price(Rp./L)', String(t.harga));
+    kanan('Amount(Rp.)', String(t.total), kolom, true);
+    jeda();
+    kanan('Vehicle No.', t.plat);
+    jeda();
+    penutup('left');
+  } else if (f === 6 || f === 7) {
+    if (f === 6) kop('center', '1x2'); else kop('center', '1x1', true);
+    shiftWaktu();
+    garis();
+    label('Pulau/Pompa', 12, t.pompa);
+    label('Operator', 12, t.operator);
+    label('Jenis BBM', 12, t.jenis);
+    label('Volume', 12, `${koma(t.liter, 2)} liter`);
+    garis();
+    pas('Informasi Harga BBM (Rp/Liter)');
+    label('Harga Jual', 19, koma(t.harga).padStart(6));
+    garis();
+    pas('Total Penjualan (Rp)');
+    label('Dibayar Konsumen', 19, koma(t.total).padStart(6));
+    garis();
+    if (t.bayar > 0) { tunai('', true, f === 6); garis(); }
+    if (f === 6) label('Odometer', 10, t.odometer); else label('No. Plat', 10, t.plat);
+    garis();
+    penutup('center');
+  } else if (f === 8) {
+    kop('left', '2x2', false, 'Tlp.');
+    jeda();
+    tulis(`${tglPanjang} ${jamPenuh}`);
+    garis();
+    label('Nomor Nota', 13, no);
+    label('Nomor Pompa', 13, t.pompa);
+    label('Nomor Selang', 13, t.selang);
+    label('Jenis BBM', 13, t.jenis);
+    label('Plat Nomor', 13, t.plat);
+    label('Odometer', 13, t.odometer);
+    label('Liter', 13, titik(t.liter));
+    label('Harga/liter', 13, titik(t.harga));
+    const total = titik(t.total);
+    baris.push({
+      jenis: 'teks', bold: false, rata: 'left',
+      isi: [
+        { teks: 'Total', ukuran: '2x2' },
+        { teks: '   : ', ukuran: '1x1' },
+        { teks: total, ukuran: 15 + total.length * 2 <= kolom ? '2x2' : '1x2' },
+      ],
+    });
+    garis();
+    penutup('left', 'TERIMA KASIH\nDAN\nSELAMAT JALAN');
+  } else {
+    kop('left', '1x2', false, 'TLP.');
+    garis();
+    tulis(`${tglPanjang} ${jamPenuh}`);
+    garis();
+    label('No. Pompa', 14, t.pompa);
+    label('No. Selang', 14, t.selang);
+    label('No. Nota', 14, no);
+    label('Jenis BBM', 14, t.jenis);
+    kanan('Harga/liter   : Rp.', titik(t.harga), 32);
+    kanan('Liter         : L', titik(t.liter), 32);
+    kanan('Total         : Rp.', titik(t.total), 32, false, '1x2');
+    garis();
+    label('Operator', 14, t.operator);
+    garis();
+    penutup('center', 'TERIMA KASIH DAN SELAMAT JALAN');
+  }
+  baris.push({ jenis: 'spasi', jumlah: 3 });
+  return { baris, kolom, font, lebarSel: font === 'B' ? 9 : 12, lebar: s.kertas === 80 ? 576 : 384 };
+}
+
+function garisBitmap(widthPx: number, tebal: number): MonoBitmap {
+  const w = Math.floor(widthPx / 8);
+  return { widthPx: w * 8, heightPx: tebal, widthBytes: w, data: new Uint8Array(w * tebal).fill(0xff) };
+}
+
+/** Byte ESC/POS dari susunan baris yang sama dengan pratinjau. */
+export function keEscPos(s: Struk, potong: boolean, logo?: MonoBitmap): Uint8Array {
+  const o: number[] = [0x1b, 0x40, 0x1b, 0x74, 0x00, 0x1b, 0x4d, s.font === 'B' ? 1 : 0];
+  const skala: Record<Ukuran, number> = { '1x1': 0x00, '1x2': 0x01, '2x2': 0x11 };
+  for (const b of s.baris) {
+    if (b.jenis === 'spasi') o.push(0x1b, 0x64, b.jumlah);
+    else if (b.jenis === 'garis') o.push(0x1b, 0x61, 0, ...encodeGsV0(garisBitmap(b.kolom * s.lebarSel, b.tebal)), 0x1b, 0x4a, 8);
+    else if (b.jenis === 'logo') {
+      if (!logo) continue;
+      o.push(0x1b, 0x61, b.rata === 'center' ? 1 : 0);
+      for (const x of encodeGsV0(logo)) o.push(x);
+      o.push(0x0a, 0x1b, 0x61, 0);
+    } else {
+      o.push(0x1b, 0x61, b.rata === 'center' ? 1 : 0, 0x1b, 0x45, b.bold ? 1 : 0);
+      for (const p of b.isi) {
+        o.push(0x1d, 0x21, skala[p.ukuran]);
+        for (const c of sanitizeForEscPos(p.teks).sanitized) o.push(c.charCodeAt(0));
+      }
+      o.push(0x0a, 0x1d, 0x21, 0, 0x1b, 0x45, 0, 0x1b, 0x61, 0);
     }
   }
-  return out;
+  if (potong) o.push(0x1d, 0x56, 0x01);
+  return Uint8Array.from(o);
+}
+
+/** Struk ini untuk usaha sendiri, bukan tiruan struk SPBU resmi. */
+export function identitasResmi(u: Usaha): boolean {
+  const teks = [u.nama, u.alamat, u.footer].join('\n');
+  return /pertamina/i.test(teks) || /spbu(?!\s*mini)/i.test(teks) || /\b\d{2}\.\d{3}\.\d{2,3}\b/.test(teks);
+}
+
+const TOLERANSI = 15 * 60_000;
+export const menyusul = (t: Transaksi): boolean => t.waktu > 0 && t.dicetak - t.waktu > TOLERANSI;
+
+export function periksa(u: Usaha, s: Setelan, t: Transaksi): string {
+  if (!u.nama.trim()) return 'Isi nama usaha dulu.';
+  if (identitasResmi(u)) return 'Pakai nama usaha sendiri. Nama Pertamina dan nama atau nomor SPBU tidak bisa dicetak.';
+  if (!t.nomor.trim()) return 'Isi nomor nota dulu.';
+  if (!t.waktu) return 'Isi waktu penjualan dulu.';
+  if (t.waktu - t.dicetak > TOLERANSI) return 'Waktu penjualan tidak boleh lewat dari sekarang.';
+  if (!t.jenis.trim()) return 'Isi jenis BBM dulu.';
+  if (!(t.harga > 0) || !(t.liter > 0)) return 'Isi harga per liter, lalu nominal atau liternya.';
+  if (KOLOM[s.format].includes('bayar') && t.bayar > 0 && t.bayar < t.total) return `Uang diterima kurang ${rupiah(t.total - t.bayar)}.`;
+  return '';
 }
 
 export function bacaAngka(s: string): number {

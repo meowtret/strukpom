@@ -1,12 +1,14 @@
 import './style.css';
-import { ditherRgbaToMonoBitmap, encodeEscPos, monoBitmapToRgba, type LineItem, type MonoBitmap } from '@thermal-studio/core';
+import { ditherRgbaToMonoBitmap, monoBitmapToRgba, type MonoBitmap } from '@thermal-studio/core';
 import { openRawBtAndroid, printViaWebBluetooth, printViaWebUsb } from './hardwarePrint';
-import { bacaAngka, buatDokumen, hitung, rupiah, susunBaris, TEMPLATES, type Setelan, type TemplateId, type Transaksi, type Usaha } from './template';
+import {
+  bacaAngka, FORMAT_IDS, keEscPos, KOLOM, periksa, rupiah, susunStruk,
+  type Kolom, type Setelan, type Transaksi, type Usaha,
+} from './template';
 
 const $ = <T extends HTMLElement = HTMLInputElement>(id: string) => document.getElementById(id) as T;
 interface Arsip { usaha: Usaha; setelan: Setelan; trx: Transaksi }
 
-const dua = (n: number) => String(n).padStart(2, '0');
 function baca<T>(kunci: string, awal: T): T {
   try { return JSON.parse(localStorage.getItem(`struk:${kunci}`) ?? 'null') ?? awal; } catch { return awal; }
 }
@@ -15,31 +17,27 @@ function simpan(kunci: string, isi: unknown): void {
   catch { pesan('Data tidak bisa disimpan di browser ini.', true); }
 }
 
-const usaha: Usaha = baca('usaha', { nama: '', alamat: '', telepon: '', footer: 'Terima kasih', logo: '' });
-const setelan: Setelan = baca('setelan', { kertas: 58, template: 'toko', potong: false });
-let riwayat: Arsip[] = baca('riwayat', []);
+const usaha: Usaha = baca('usaha', { nama: '', alamat: '', telepon: '', footer: '', logo: '' });
+if (usaha.footer === 'Terima kasih') usaha.footer = ''; // pesan bawaan versi lama
+const lama = baca<Partial<Setelan>>('setelan', {});
+const setelan: Setelan = {
+  kertas: lama.kertas === 80 ? 80 : 58,
+  format: FORMAT_IDS.find((f) => f === lama.format) ?? 1,
+  potong: lama.potong === true,
+};
+let riwayat: Arsip[] = baca('nota', []);
 let trx = transaksiBaru();
 let terkunci: Arsip | null = null; // struk yang sudah dicetak; cetak berikutnya adalah salinan
 let logo: MonoBitmap | undefined;
 
-function sekarang(): { tgl: string; waktu: string } {
-  const d = new Date();
-  return {
-    tgl: `${d.getFullYear()}${dua(d.getMonth() + 1)}${dua(d.getDate())}`,
-    waktu: `${dua(d.getDate())}/${dua(d.getMonth() + 1)}/${d.getFullYear()} ${dua(d.getHours())}:${dua(d.getMinutes())}`,
-  };
-}
+/** Isian yang biasanya sama untuk pembeli berikutnya diingat. */
+const TETAP = ['shift', 'pompa', 'selang', 'operator', 'jenis', 'harga'] as const;
 function transaksiBaru(): Transaksi {
-  const { tgl, waktu } = sekarang();
-  const urut = baca('urut', { tgl: '', n: 0 });
   return {
-    nomor: `${tgl}-${String((urut.tgl === tgl ? urut.n : 0) + 1).padStart(3, '0')}`, waktu,
-    kolom: { kasir: baca('kasir', '') }, items: [barang()], diskon: 0, servis: 0, pajak: 0, metode: 'Tunai', bayar: 0,
+    shift: '', pompa: '', selang: '', operator: '', jenis: '', harga: 0,
+    ...baca('tetap', {}),
+    nomor: '', waktu: 0, dicetak: Date.now(), liter: 0, total: 0, bayar: 0, plat: '', odometer: '',
   };
-}
-function barang(): LineItem {
-  const bbm = setelan.template === 'bbm';
-  return { id: `b${Date.now()}${Math.random()}`, name: '', qty: bbm ? 0 : 1, unit: bbm ? 'liter' : '', price: 0 };
 }
 
 function pesan(teks: string, salah = false): void {
@@ -62,95 +60,83 @@ async function siapkanLogo(src: string, kertas: 58 | 80): Promise<MonoBitmap | u
   return ditherRgbaToMonoBitmap(x.getImageData(0, 0, w, h).data, w, h, { method: 'floyd-steinberg', threshold: 128, invert: false });
 }
 
-/** Menggambar struk pada resolusi kepala cetak (384 atau 576 titik), sel huruf 12x24. */
+/** Menggambar struk pada resolusi kepala cetak (384 atau 576 titik). */
 function gambar(a: Arsip, salinan: boolean, bmp?: MonoBitmap): HTMLCanvasElement {
-  const baris = susunBaris(buatDokumen(a.usaha, a.setelan, a.trx, salinan));
-  const lebar = a.setelan.kertas === 80 ? 576 : 384;
+  const s = susunStruk(a.usaha, a.setelan, a.trx, salinan);
   const tepi = 24;
-  const tinggi = (b: (typeof baris)[number]) =>
-    b.jenis === 'logo' ? (bmp ? bmp.heightPx + 12 : 0) : b.jenis === 'spasi' ? b.jumlah * 24 : b.size === '2x2' ? 56 : 28;
+  const tinggi = (b: (typeof s.baris)[number]) => {
+    if (b.jenis === 'logo') return bmp ? bmp.heightPx + 12 : 0;
+    if (b.jenis === 'garis') return b.tebal + 16;
+    if (b.jenis === 'spasi') return b.jumlah * 28;
+    return b.isi.some((p) => p.ukuran !== '1x1') ? 54 : 28;
+  };
   const c = document.createElement('canvas');
-  c.width = lebar + tepi * 2;
-  c.height = tepi + baris.reduce((s, b) => s + tinggi(b), 0);
+  c.width = s.lebar + tepi * 2;
+  c.height = tepi + s.baris.reduce((n, b) => n + tinggi(b), 0);
   const x = c.getContext('2d')!;
   x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
-  x.fillStyle = '#000'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillStyle = '#000'; x.textAlign = 'center'; x.textBaseline = 'alphabetic';
   let y = tepi;
-  for (const b of baris) {
+  for (const b of s.baris) {
     if (b.jenis === 'logo' && bmp) {
       const data = new ImageData(new Uint8ClampedArray(monoBitmapToRgba(bmp)), bmp.widthPx, bmp.heightPx);
-      x.putImageData(data, Math.round((c.width - bmp.widthPx) / 2), y);
+      x.putImageData(data, b.rata === 'center' ? Math.round((c.width - bmp.widthPx) / 2) : tepi, y);
+    } else if (b.jenis === 'garis') {
+      x.fillRect(tepi, y + 6, b.kolom * s.lebarSel, b.tebal);
     } else if (b.jenis === 'teks') {
-      const sel = b.size === '2x2' ? 24 : 12;
-      const total = b.teks.length * sel;
-      const x0 = tepi + (b.align === 'center' ? (lebar - total) / 2 : b.align === 'right' ? lebar - total : 0);
-      x.font = `${b.bold ? 700 : 400} ${sel === 24 ? 40 : 20}px "Courier New", "Liberation Mono", monospace`;
-      [...b.teks].forEach((ch, i) => x.fillText(ch, x0 + (i + 0.5) * sel, y + tinggi(b) / 2));
+      const lebarSel = (u: string) => s.lebarSel * (u === '2x2' ? 2 : 1);
+      const total = b.isi.reduce((n, p) => n + p.teks.length * lebarSel(p.ukuran), 0);
+      let px = tepi + (b.rata === 'center' ? (s.lebar - total) / 2 : 0);
+      x.font = `${b.bold ? 700 : 400} ${s.lebarSel / 0.6}px "Courier New", "Liberation Mono", monospace`;
+      for (const p of b.isi) {
+        const lebar = lebarSel(p.ukuran);
+        for (const ch of p.teks) {
+          x.save();
+          x.translate(px + lebar / 2, y + tinggi(b) - 8);
+          x.scale(lebar / s.lebarSel, p.ukuran === '1x1' ? 1.15 : 2.1);
+          x.fillText(ch, 0, 0);
+          x.restore();
+          px += lebar;
+        }
+      }
     }
     y += tinggi(b);
   }
   return c;
 }
+const teksStruk = (a: Arsip, salinan: boolean) =>
+  susunStruk(a.usaha, a.setelan, a.trx, salinan).baris.map((b) => (b.jenis === 'teks' ? b.isi.map((p) => p.teks).join('') : '')).join('\n');
 
 const aktif = (): Arsip => terkunci ?? { usaha, setelan, trx };
-function terisi(a: Arsip): Arsip { return { ...a, trx: { ...a.trx, items: a.trx.items.filter((i) => i.name.trim()) } }; }
 
 function segarkan(): void {
-  const a = terisi(aktif());
-  const c = gambar(a, terkunci !== null, logo);
+  const a = aktif();
+  const salinan = terkunci !== null;
   const img = $<HTMLImageElement>('pratinjau');
-  img.src = c.toDataURL();
+  img.src = gambar(a, salinan, logo).toDataURL();
   img.className = `k${a.setelan.kertas}`;
-  img.alt = susunBaris(buatDokumen(a.usaha, a.setelan, a.trx, terkunci !== null)).map((b) => (b.jenis === 'teks' ? b.teks : '')).join('\n');
-  const h = hitung(a.trx);
-  $('total').textContent = `Total ${rupiah(h.grandTotal)}${a.trx.bayar > h.grandTotal ? `, kembali ${rupiah(h.change)}` : ''}`;
-  $('nomor').textContent = `No. ${a.trx.nomor}`;
-  $<HTMLFieldSetElement>('f-trx').disabled = terkunci !== null;
-  $<HTMLFieldSetElement>('f-template').disabled = terkunci !== null;
+  img.alt = teksStruk(a, salinan);
+  const kembali = KOLOM[a.setelan.format].includes('bayar') ? a.trx.bayar - a.trx.total : 0;
+  $('total').textContent = `Total ${rupiah(a.trx.total)}${kembali > 0 ? `, kembali ${rupiah(kembali)}` : ''}`;
+  $('nomor').textContent = a.trx.nomor && `Nota ${a.trx.nomor}`;
+  $<HTMLFieldSetElement>('f-trx').disabled = salinan;
+  $<HTMLFieldSetElement>('f-format').disabled = salinan;
 }
 
-function masukan(label: string, nilai: string, saat: (v: string) => void, mode = 'text'): HTMLLabelElement {
-  const l = document.createElement('label');
-  const i = document.createElement('input');
-  l.append(label, i);
-  i.value = nilai; i.inputMode = mode;
-  i.addEventListener('input', () => { saat(i.value); segarkan(); });
-  return l;
-}
 const angka = (n: number) => (n ? new Intl.NumberFormat('id-ID', { maximumFractionDigits: 3 }).format(n) : '');
+const TEKS = ['nomor', 'jenis', 'shift', 'pompa', 'selang', 'operator', 'plat', 'odometer'] as const;
+const ANGKA = ['harga', 'total', 'liter', 'bayar'] as const;
+
+/** Nilai untuk input datetime-local, dalam waktu setempat. */
+const isiWaktu = (ms: number) => (ms ? new Date(ms - new Date(ms).getTimezoneOffset() * 60_000).toISOString().slice(0, 19) : '');
 
 function susunForm(): void {
-  $('kolom').replaceChildren(...TEMPLATES[setelan.template].kolom.map(([k, label]) =>
-    masukan(label, trx.kolom[k] ?? '', (v) => { trx.kolom[k] = v; if (k === 'kasir') simpan('kasir', v); })));
-  $('items').replaceChildren(...trx.items.map((it) => {
-    const d = document.createElement('div');
-    d.className = setelan.template === 'bbm' ? 'item bbm' : 'item';
-    const hapus = document.createElement('button');
-    hapus.type = 'button'; hapus.className = 'btn'; hapus.textContent = '×';
-    hapus.setAttribute('aria-label', 'Hapus barang');
-    hapus.addEventListener('click', () => {
-      trx.items = trx.items.filter((x) => x !== it);
-      if (!trx.items.length) trx.items.push(barang());
-      susunForm(); segarkan();
-    });
-    const bbm = setelan.template === 'bbm';
-    const jumlah = masukan(bbm ? 'Liter' : 'Jumlah', angka(it.qty), (v) => { it.qty = bacaAngka(v); isiNominal(); }, 'decimal');
-    const harga = masukan(bbm ? 'Harga per liter (Rp)' : 'Harga (Rp)', angka(it.price), (v) => { it.price = bacaAngka(v); isiNominal(); }, 'numeric');
-    const nominal = masukan('Nominal (Rp)', angka(Math.round(it.qty * it.price)), (v) => {
-      if (!it.price) return;
-      it.qty = bacaAngka(v) / it.price;
-      jumlah.querySelector('input')!.value = angka(it.qty);
-    }, 'numeric');
-    const isiNominal = () => { nominal.querySelector('input')!.value = angka(Math.round(it.qty * it.price)); };
-    d.append(
-      masukan(bbm ? 'Jenis BBM' : 'Nama barang', it.name, (v) => { it.name = v; }),
-      ...(bbm ? [harga, jumlah, nominal] : [jumlah, masukan('Satuan', it.unit ?? '', (v) => { it.unit = v; }), harga]),
-      hapus,
-    );
-    return d;
-  }));
-  for (const k of ['diskon', 'servis', 'pajak', 'bayar'] as const) $(`t-${k}`).value = angka(trx[k]);
-  $<HTMLSelectElement>('t-metode').value = trx.metode;
+  $('t-waktu').value = isiWaktu(trx.waktu);
+  for (const k of TEKS) $(`t-${k}`).value = trx[k];
+  for (const k of ANGKA) $(`t-${k}`).value = angka(trx[k]);
+  document.querySelectorAll<HTMLElement>('[data-kolom]').forEach((l) => {
+    l.hidden = !KOLOM[setelan.format].includes(l.dataset.kolom as Kolom);
+  });
 }
 
 function susunRiwayat(): void {
@@ -158,7 +144,7 @@ function susunRiwayat(): void {
   if (!riwayat.length) { wadah.textContent = 'Belum ada struk yang dicetak.'; return; }
   wadah.replaceChildren(...riwayat.map((a) => {
     const d = document.createElement('div'); d.className = 'riw';
-    const s = document.createElement('span'); s.textContent = `${a.trx.nomor}, ${rupiah(hitung(a.trx).grandTotal)}`;
+    const s = document.createElement('span'); s.textContent = `Nota ${a.trx.nomor}, ${rupiah(a.trx.total)}`;
     const b = document.createElement('button'); b.type = 'button'; b.className = 'btn'; b.textContent = 'Buka';
     b.addEventListener('click', () => void buka(a));
     d.append(s, b); return d;
@@ -168,15 +154,13 @@ async function buka(a: Arsip): Promise<void> {
   terkunci = a;
   logo = await siapkanLogo(a.usaha.logo, a.setelan.kertas).catch(() => undefined);
   segarkan();
-  pesan(`Struk ${a.trx.nomor} dibuka. Cetakannya bertanda SALINAN.`);
+  pesan(`Nota ${a.trx.nomor} dibuka. Cetakannya bertanda SALINAN.`);
 }
 
 function catat(a: Arsip): void {
-  const [tgl, n] = a.trx.nomor.split('-');
-  simpan('urut', { tgl, n: Number(n) });
   // Logo tidak ikut disalin ke setiap riwayat supaya penyimpanan browser tidak penuh.
   riwayat = [structuredClone({ ...a, usaha: { ...a.usaha, logo: '' } }), ...riwayat].slice(0, 200);
-  simpan('riwayat', riwayat);
+  simpan('nota', riwayat);
   terkunci = structuredClone(a);
   susunRiwayat();
 }
@@ -189,13 +173,16 @@ function galat(e: unknown): string {
 }
 
 async function cetak(via: string): Promise<void> {
-  if (!terkunci) trx.waktu = sekarang().waktu;
-  const a = terisi(aktif());
+  if (!terkunci) trx.dicetak = Date.now();
+  const a = aktif();
   const salinan = terkunci !== null;
-  if (!a.usaha.nama.trim()) { $<HTMLDetailsElement>('d-usaha').open = true; $('u-nama').focus(); return pesan('Isi nama usaha dulu.', true); }
-  if (!a.trx.items.length) return pesan('Isi minimal satu nama barang.', true);
+  const salah = periksa(a.usaha, a.setelan, a.trx);
+  if (salah) {
+    if (salah.includes('nama usaha')) { $<HTMLDetailsElement>('d-usaha').open = true; $('u-nama').focus(); }
+    return pesan(salah, true);
+  }
   const c = gambar(a, salinan, logo);
-  const { bytes } = encodeEscPos(buatDokumen(a.usaha, a.setelan, a.trx, salinan), { bitmaps: logo ? { logo } : {} });
+  const bytes = keEscPos(susunStruk(a.usaha, a.setelan, a.trx, salinan), a.setelan.potong, logo);
   pesan('Mengirim ke printer...');
   try {
     if (via === 'bluetooth') await printViaWebBluetooth(bytes);
@@ -205,7 +192,7 @@ async function cetak(via: string): Promise<void> {
       openRawBtAndroid(bytes);
     } else if (via === 'png') {
       const l = document.createElement('a');
-      l.href = c.toDataURL('image/png'); l.download = `struk-${a.trx.nomor}${salinan ? '-salinan' : ''}.png`; l.click();
+      l.href = c.toDataURL('image/png'); l.download = `struk-${a.trx.nomor.replace(/[^\w-]+/g, "-")}${salinan ? '-salinan' : ''}.png`; l.click();
     } else {
       const mm = a.setelan.kertas;
       const isi = mm === 80 ? 76 : 54;
@@ -220,7 +207,7 @@ async function cetak(via: string): Promise<void> {
   } catch (e) { return pesan(galat(e), true); }
   if (!salinan) catat(a);
   segarkan();
-  pesan(`Struk ${a.trx.nomor} ${via === 'png' ? 'disimpan' : 'dikirim ke printer'}. Cetakan berikutnya bertanda SALINAN.`);
+  pesan(`Nota ${a.trx.nomor} ${via === 'png' ? 'disimpan' : 'dikirim ke printer'}. Cetakan berikutnya bertanda SALINAN.`);
 }
 
 for (const k of ['nama', 'alamat', 'telepon', 'footer'] as const) {
@@ -248,25 +235,54 @@ $('u-logo').addEventListener('change', async () => {
 });
 $('hapus-logo').addEventListener('click', () => void gantiLogo(''));
 
-$('templates').replaceChildren(...(Object.keys(TEMPLATES) as TemplateId[]).map((id) => {
-  const l = document.createElement('label');
-  const i = document.createElement('input');
-  i.type = 'radio'; i.name = 'template'; i.value = id; i.checked = id === setelan.template;
-  i.addEventListener('change', () => { setelan.template = id; simpan('setelan', setelan);
-    trx.items = trx.items.map((x) => (x.name.trim() ? x : barang())); susunForm(); segarkan(); });
-  const b = document.createElement('b'); b.textContent = TEMPLATES[id].nama;
-  l.append(i, b, TEMPLATES[id].ket); return l;
-}));
+function susunFormat(): void {
+  const contoh: Omit<Arsip, 'setelan'> = {
+    usaha: { nama: 'POM MINI', alamat: 'JL. CONTOH NO. 1', telepon: '0800', footer: '', logo: '' },
+    trx: {
+      nomor: '11', waktu: Date.now(), dicetak: Date.now(), shift: '3', pompa: '2', selang: '1', operator: 'SITI', jenis: 'BENSIN',
+      harga: 10000, liter: 1.5, total: 15000, bayar: 20000, plat: 'DN 1234 XX', odometer: '12345',
+    },
+  };
+  $('formats').replaceChildren(...FORMAT_IDS.map((id) => {
+    const l = document.createElement('label');
+    const i = document.createElement('input');
+    i.type = 'radio'; i.name = 'format'; i.value = String(id); i.checked = id === setelan.format;
+    i.addEventListener('change', () => { setelan.format = id; simpan('setelan', setelan); susunForm(); segarkan(); });
+    const g = document.createElement('img');
+    g.alt = ''; g.src = gambar({ ...contoh, setelan: { kertas: 58, format: id, potong: false } }, false).toDataURL();
+    l.append(i, g, `Format ${id}`); return l;
+  }));
+}
+susunFormat();
 $('s-kertas').value = String(setelan.kertas);
 $('s-kertas').addEventListener('change', () => { setelan.kertas = $('s-kertas').value === '80' ? 80 : 58; simpan('setelan', setelan); void gantiLogo(usaha.logo); });
 $('s-potong').checked = setelan.potong;
 $('s-potong').addEventListener('change', () => { setelan.potong = $('s-potong').checked; simpan('setelan', setelan); });
-$('tambah').addEventListener('click', () => {
-  trx.items.push(barang()); susunForm();
-  $('items').lastElementChild?.querySelector('input')?.focus();
+$('t-waktu').addEventListener('input', () => {
+  trx.waktu = $('t-waktu').value ? new Date($('t-waktu').value).getTime() : 0;
+  trx.dicetak = Date.now();
+  segarkan();
 });
-for (const k of ['diskon', 'servis', 'pajak', 'bayar'] as const) $(`t-${k}`).addEventListener('input', () => { trx[k] = bacaAngka($(`t-${k}`).value); segarkan(); });
-$('t-metode').addEventListener('change', () => { trx.metode = $('t-metode').value; segarkan(); });
+$('sekarang').addEventListener('click', () => {
+  trx.waktu = trx.dicetak = Math.floor(Date.now() / 1000) * 1000;
+  $('t-waktu').value = isiWaktu(trx.waktu);
+  segarkan();
+});
+for (const k of [...TEKS, ...ANGKA]) {
+  $(`t-${k}`).addEventListener('input', () => {
+    const v = $(`t-${k}`).value;
+    if (k === 'harga' || k === 'total' || k === 'liter' || k === 'bayar') trx[k] = bacaAngka(v); else trx[k] = v;
+    if (k === 'total') { trx.liter = trx.harga ? trx.total / trx.harga : 0; $('t-liter').value = angka(trx.liter); }
+    if (k === 'liter') { trx.total = Math.round(trx.liter * trx.harga); $('t-total').value = angka(trx.total); }
+    if (k === 'harga' && trx.harga) {
+      // Nominal yang sudah diisi dipertahankan, liternya yang menyesuaikan.
+      if (trx.total) { trx.liter = trx.total / trx.harga; $('t-liter').value = angka(trx.liter); }
+      else { trx.total = Math.round(trx.liter * trx.harga); $('t-total').value = angka(trx.total); }
+    }
+    simpan('tetap', Object.fromEntries(TETAP.map((x) => [x, trx[x]])));
+    segarkan();
+  });
+}
 document.querySelectorAll<HTMLButtonElement>('#cetak button').forEach((b) => b.addEventListener('click', () => void cetak(b.dataset.via!)));
 $('form').addEventListener('input', () => { if (!terkunci) pesan(''); });
 $('form').addEventListener('submit', (e) => e.preventDefault());

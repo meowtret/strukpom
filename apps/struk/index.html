@@ -12,25 +12,35 @@
   <details id="d-usaha"><summary>Identitas usaha</summary>
     <label>Nama usaha<input id="u-nama" maxlength="60" placeholder="Isi nama usaha sendiri"></label>
     <label>Alamat<textarea id="u-alamat" rows="2"></textarea></label>
-    <label>Telepon<input id="u-telepon" inputmode="tel"></label>
-    <label>Pesan di bawah struk<textarea id="u-footer" rows="2"></textarea></label>
+    <label>Telepon (tercetak di Format 8 dan 9)<input id="u-telepon" inputmode="tel"></label>
+    <label>Pesan penutup<textarea id="u-footer" rows="2" placeholder="Kosongkan untuk pesan bawaan format"></textarea></label>
     <div class="row"><label class="btn">Pilih logo<input type="file" id="u-logo" accept="image/*" hidden></label>
     <button type="button" id="hapus-logo" class="btn">Hapus logo</button></div>
+    <p class="ket">Format 5 dan 8 tidak memakai logo.</p>
   </details>
-  <fieldset id="f-template"><legend>Template</legend><div id="templates"></div>
+  <fieldset id="f-format"><legend>Format struk</legend><div id="formats"></div>
     <div class="row"><label>Kertas<select id="s-kertas"><option value="58">58 mm</option><option value="80">80 mm</option></select></label>
     <label class="cek"><input type="checkbox" id="s-potong"> Potong kertas otomatis</label></div>
   </fieldset>
-  <fieldset id="f-trx"><legend>Transaksi</legend>
-    <div id="kolom"></div>
-    <div id="items"></div>
-    <button type="button" id="tambah" class="btn">Tambah barang</button>
+  <fieldset id="f-trx"><legend>Penjualan BBM</legend>
     <div class="grid">
-      <label>Diskon (Rp)<input id="t-diskon" inputmode="numeric"></label>
-      <label>Servis (%)<input id="t-servis" inputmode="decimal"></label>
-      <label>Pajak (%)<input id="t-pajak" inputmode="decimal"></label>
-      <label>Cara bayar<select id="t-metode"><option>Tunai</option><option>QRIS</option><option>Transfer</option><option>Kartu</option></select></label>
-      <label>Dibayar (Rp)<input id="t-bayar" inputmode="numeric"></label>
+      <label>Nomor nota<input id="t-nomor"></label>
+      <label>Waktu penjualan<input id="t-waktu" type="datetime-local" step="1"></label>
+    </div>
+    <button type="button" id="sekarang" class="btn">Isi waktu sekarang</button>
+    <p class="ket">Kalau struk dibuat lebih dari 15 menit setelah penjualan, waktu cetaknya ikut tertulis di struk.</p>
+    <div class="grid">
+      <label>Jenis BBM<input id="t-jenis"></label>
+      <label>Harga per liter (Rp)<input id="t-harga" inputmode="numeric"></label>
+      <label>Nominal (Rp)<input id="t-total" inputmode="numeric"></label>
+      <label>Liter<input id="t-liter" inputmode="decimal"></label>
+      <label data-kolom="bayar">Uang diterima (Rp)<input id="t-bayar" inputmode="numeric"></label>
+      <label data-kolom="shift">Shift<input id="t-shift"></label>
+      <label data-kolom="pompa">Nomor pompa<input id="t-pompa"></label>
+      <label data-kolom="selang">Nomor selang<input id="t-selang"></label>
+      <label data-kolom="operator">Operator<input id="t-operator"></label>
+      <label data-kolom="plat">Plat nomor<input id="t-plat" autocapitalize="characters"></label>
+      <label data-kolom="odometer">Odometer<input id="t-odometer"></label>
     </div>
   </fieldset>
   <details><summary>Riwayat struk</summary><div id="riwayat"></div></details>
