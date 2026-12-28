@@ -38,6 +38,8 @@ fieldset:disabled{opacity:.6}[hidden]{display:none!important}.ket{font-size:.88r
 #cetak{display:grid;grid-template-columns:1fr 1fr;gap:8px}#cetak .utama{grid-column:1/-1}
 #pesan{min-height:1.4em;margin:10px 0}#pesan.salah{color:#a3261b}
 .riw{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+#l-templat{flex:1 1 180px}#templat:not(:empty){margin-top:8px}#pesan-templat.salah{color:#a3261b}
+.riw>span{min-width:0;overflow-wrap:anywhere;flex:1}
 #cetak-img{display:none}
 footer{text-align:center;padding:0 16px 24px;font-size:.88rem;color:var(--soft)}
 #p-baru{margin:0;padding:10px 20px;background:#fff3cf;text-align:center}

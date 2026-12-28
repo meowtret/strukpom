@@ -14,9 +14,9 @@ interface Arsip { usaha: Usaha; setelan: Setelan; trx: Transaksi }
 function baca<T>(kunci: string, awal: T): T {
   try { return JSON.parse(localStorage.getItem(`struk:${kunci}`) ?? 'null') ?? awal; } catch { return awal; }
 }
-function simpan(kunci: string, isi: unknown): void {
-  try { localStorage.setItem(`struk:${kunci}`, JSON.stringify(isi)); }
-  catch { pesan('Data tidak bisa disimpan di browser ini.', true); }
+function simpan(kunci: string, isi: unknown): boolean {
+  try { localStorage.setItem(`struk:${kunci}`, JSON.stringify(isi)); return true; }
+  catch { pesan('Data tidak bisa disimpan di browser ini.', true); return false; }
 }
 
 const usaha: Usaha & { footer?: string } = baca('usaha', { nama: '', alamat: '', telepon: '', logo: '' });
@@ -289,10 +289,75 @@ async function cetak(via: string): Promise<void> {
   pesan(`Nota ${a.trx.nomor || 'tanpa nomor'} ${via === 'png' ? 'disimpan' : 'dikirim ke printer'}. Cetakan berikutnya bertanda SALINAN.`);
 }
 
+/** Mengisi kolom identitas dan setelan dari data yang sedang dipakai. */
+function susunIdentitas(): void {
+  for (const k of ['nama', 'alamat', 'telepon'] as const) $(`u-${k}`).value = usaha[k];
+  $('s-kertas').value = String(setelan.kertas);
+  $('s-potong').checked = setelan.potong;
+  document.querySelectorAll<HTMLInputElement>('[name=format]').forEach((i) => { i.checked = i.value === String(setelan.format); });
+}
 for (const k of ['nama', 'alamat', 'telepon'] as const) {
-  $(`u-${k}`).value = usaha[k];
   $(`u-${k}`).addEventListener('input', () => { usaha[k] = $(`u-${k}`).value; simpan('usaha', usaha); segarkan(); });
 }
+
+/** Susunan yang disimpan pengguna; nomor nota, waktu, dan jumlah penjualan tidak ikut. */
+interface Templat { nama: string; usaha: Usaha; setelan: Setelan; tetap: Partial<Transaksi> }
+const tetapDari = (t: Transaksi): Partial<Transaksi> => Object.fromEntries(TETAP.map((k) => [k, t[k]]));
+const bacaTemplat = () => baca<Templat[]>('templat', []);
+function pesanTemplat(teks: string, salah = false): void {
+  $('pesan-templat').textContent = teks;
+  $('pesan-templat').classList.toggle('salah', salah);
+}
+function susunTemplat(): void {
+  $('templat').replaceChildren(...bacaTemplat().map((m) => {
+    const d = document.createElement('div'); d.className = 'riw';
+    const s = document.createElement('span'); s.textContent = `${m.nama} (Format ${m.setelan.format}, ${m.setelan.kertas} mm)`;
+    const tombol = (teks: string) => {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'btn'; b.textContent = teks;
+      return b;
+    };
+    const pakai = tombol('Pakai'); pakai.setAttribute('aria-label', `Pakai template ${m.nama}`);
+    pakai.addEventListener('click', () => void pakaiTemplat(m));
+    const hapus = tombol('Hapus'); hapus.setAttribute('aria-label', `Hapus template ${m.nama}`);
+    hapus.addEventListener('click', () => {
+      if (hapus.textContent === 'Hapus') {
+        hapus.textContent = 'Yakin hapus?'; hapus.setAttribute('aria-label', `Yakin hapus template ${m.nama}?`);
+        return;
+      }
+      if (!simpan('templat', bacaTemplat().filter((x) => x.nama !== m.nama))) return;
+      susunTemplat(); pesanTemplat(`Template "${m.nama}" dihapus.`);
+    });
+    hapus.addEventListener('blur', () => { hapus.textContent = 'Hapus'; hapus.setAttribute('aria-label', `Hapus template ${m.nama}`); });
+    d.append(s, pakai, hapus); return d;
+  }));
+}
+function simpanTemplat(): void {
+  const nama = $('n-templat').value.trim();
+  if (!nama) { $('n-templat').focus(); return pesanTemplat('Isi nama template dulu.', true); }
+  const daftar = bacaTemplat();
+  const i = daftar.findIndex((m) => m.nama.toLowerCase() === nama.toLowerCase());
+  const baru: Templat = { nama, usaha, setelan, tetap: tetapDari(trx) };
+  if (i >= 0) daftar[i] = baru; else daftar.push(baru);
+  if (!simpan('templat', daftar)) return pesanTemplat('Template tidak tersimpan karena penyimpanan browser penuh. Hapus template lama, lalu coba lagi.', true);
+  susunTemplat();
+  $('n-templat').value = '';
+  pesanTemplat(i >= 0 ? `Template "${nama}" diperbarui.` : `Template "${nama}" disimpan.`);
+}
+async function pakaiTemplat(m: Templat): Promise<void> {
+  const isi = structuredClone(m);
+  for (const k of Object.keys(usaha)) delete (usaha as unknown as Record<string, unknown>)[k];
+  Object.assign(usaha, isi.usaha); Object.assign(setelan, isi.setelan);
+  simpan('usaha', usaha); simpan('setelan', setelan); simpan('tetap', isi.tetap);
+  // Struk yang sudah dicetak tidak boleh terbuka lagi sebagai struk asli, jadi mulai dari struk baru.
+  if (terkunci) { terkunci = null; trx = transaksiBaru(); } else Object.assign(trx, isi.tetap);
+  if (trx.harga && trx.total) trx.liter = trx.total / trx.harga;
+  susunIdentitas(); susunForm();
+  await gantiLogo(usaha.logo);
+  pesan(''); pesanTemplat(`Template "${m.nama}" dipakai.`);
+}
+$('simpan-templat').addEventListener('click', simpanTemplat);
+$('n-templat').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); simpanTemplat(); } });
+
 $('u-penutup').addEventListener('input', () => { usaha.penutup = $('u-penutup').value; simpan('usaha', usaha); segarkan(); });
 $('penutup-bawaan').addEventListener('click', () => { delete usaha.penutup; simpan('usaha', usaha); susunForm(); segarkan(); });
 async function gantiLogo(src: string): Promise<void> {
@@ -344,10 +409,8 @@ function susunFormat(): void {
     l.append(i, g, `Format ${id}`); return l;
   }));
 }
-susunFormat();
-$('s-kertas').value = String(setelan.kertas);
+susunFormat(); susunIdentitas(); susunTemplat();
 $('s-kertas').addEventListener('change', () => { setelan.kertas = $('s-kertas').value === '80' ? 80 : 58; simpan('setelan', setelan); void gantiLogo(usaha.logo); });
-$('s-potong').checked = setelan.potong;
 $('s-potong').addEventListener('change', () => { setelan.potong = $('s-potong').checked; simpan('setelan', setelan); });
 $('t-waktu').addEventListener('input', () => {
   trx.waktu = $('t-waktu').value ? new Date($('t-waktu').value).getTime() : 0;
@@ -370,7 +433,7 @@ for (const k of [...TEKS, ...ANGKA]) {
       if (trx.total) { trx.liter = trx.total / trx.harga; $('t-liter').value = angka(trx.liter); }
       else { trx.total = Math.round(trx.liter * trx.harga); $('t-total').value = angka(trx.total); }
     }
-    simpan('tetap', Object.fromEntries(TETAP.map((x) => [x, trx[x]])));
+    simpan('tetap', tetapDari(trx));
     segarkan();
   });
 }

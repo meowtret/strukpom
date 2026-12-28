@@ -10,6 +10,12 @@
 <p id="p-baru" hidden>Ada versi baru. <button type="button" id="muat-baru" class="btn">Pakai versi baru</button></p>
 <main>
 <form id="form" autocomplete="off">
+  <fieldset id="f-templat"><legend>Template saya</legend>
+    <div class="row"><label id="l-templat">Nama template<input id="n-templat" maxlength="40" placeholder="Misalnya: Bensin eceran"></label>
+    <button type="button" id="simpan-templat" class="btn">Simpan template</button></div>
+    <p id="pesan-templat" class="ket" role="status">Menyimpan format, identitas usaha, logo, tulisan penutup, dan isian tetap seperti jenis BBM dan harga. Nomor nota dan waktu tidak ikut.</p>
+    <div id="templat"></div>
+  </fieldset>
   <details id="d-usaha"><summary>Identitas usaha</summary>
     <label>Nama usaha<input id="u-nama" maxlength="60" placeholder="Isi nama usaha sendiri"></label>
     <label>Alamat<textarea id="u-alamat" rows="2"></textarea></label>
