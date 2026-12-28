@@ -2,7 +2,7 @@ import './style.css';
 import { ditherRgbaToMonoBitmap, monoBitmapToRgba, type MonoBitmap } from '@thermal-studio/core';
 import { openRawBtAndroid, printViaWebBluetooth, printViaWebUsb } from './hardwarePrint';
 import {
-  bacaAngka, FORMAT_IDS, keEscPos, KOLOM, periksa, rupiah, susunStruk,
+  bacaAngka, FORMAT_IDS, keEscPos, KOLOM, penutupBawaan, periksa, rupiah, susunStruk,
   type Kolom, type Setelan, type Transaksi, type Usaha,
 } from './template';
 
@@ -17,8 +17,10 @@ function simpan(kunci: string, isi: unknown): void {
   catch { pesan('Data tidak bisa disimpan di browser ini.', true); }
 }
 
-const usaha: Usaha = baca('usaha', { nama: '', alamat: '', telepon: '', footer: '', logo: '' });
-if (usaha.footer === 'Terima kasih') usaha.footer = ''; // pesan bawaan versi lama
+const usaha: Usaha & { footer?: string } = baca('usaha', { nama: '', alamat: '', telepon: '', logo: '' });
+// Versi lama menyimpan pesan penutup di `footer`; kosong atau 'Terima kasih' berarti bawaan.
+if (usaha.footer && usaha.footer !== 'Terima kasih') usaha.penutup ??= usaha.footer;
+delete usaha.footer;
 const lama = baca<Partial<Setelan>>('setelan', {});
 const setelan: Setelan = {
   kertas: lama.kertas === 80 ? 80 : 58,
@@ -131,6 +133,7 @@ const ANGKA = ['harga', 'total', 'liter', 'bayar'] as const;
 const isiWaktu = (ms: number) => (ms ? new Date(ms - new Date(ms).getTimezoneOffset() * 60_000).toISOString().slice(0, 19) : '');
 
 function susunForm(): void {
+  $('u-penutup').value = usaha.penutup ?? penutupBawaan(setelan.format);
   $('t-waktu').value = isiWaktu(trx.waktu);
   for (const k of TEKS) $(`t-${k}`).value = trx[k];
   for (const k of ANGKA) $(`t-${k}`).value = angka(trx[k]);
@@ -210,10 +213,12 @@ async function cetak(via: string): Promise<void> {
   pesan(`Nota ${a.trx.nomor} ${via === 'png' ? 'disimpan' : 'dikirim ke printer'}. Cetakan berikutnya bertanda SALINAN.`);
 }
 
-for (const k of ['nama', 'alamat', 'telepon', 'footer'] as const) {
+for (const k of ['nama', 'alamat', 'telepon'] as const) {
   $(`u-${k}`).value = usaha[k];
   $(`u-${k}`).addEventListener('input', () => { usaha[k] = $(`u-${k}`).value; simpan('usaha', usaha); segarkan(); });
 }
+$('u-penutup').addEventListener('input', () => { usaha.penutup = $('u-penutup').value; simpan('usaha', usaha); segarkan(); });
+$('penutup-bawaan').addEventListener('click', () => { delete usaha.penutup; simpan('usaha', usaha); susunForm(); segarkan(); });
 async function gantiLogo(src: string): Promise<void> {
   usaha.logo = src; simpan('usaha', usaha);
   if (!terkunci) logo = await siapkanLogo(src, setelan.kertas).catch(() => undefined);
@@ -237,7 +242,7 @@ $('hapus-logo').addEventListener('click', () => void gantiLogo(''));
 
 function susunFormat(): void {
   const contoh: Omit<Arsip, 'setelan'> = {
-    usaha: { nama: 'POM MINI', alamat: 'JL. CONTOH NO. 1', telepon: '0800', footer: '', logo: '' },
+    usaha: { nama: 'POM MINI', alamat: 'JL. CONTOH NO. 1', telepon: '0800', logo: '' },
     trx: {
       nomor: '11', waktu: Date.now(), dicetak: Date.now(), shift: '3', pompa: '2', selang: '1', operator: 'SITI', jenis: 'BENSIN',
       harga: 10000, liter: 1.5, total: 15000, bayar: 20000, plat: 'DN 1234 XX', odometer: '12345',

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { bacaAngka, FORMAT_IDS, identitasResmi, keEscPos, periksa, susunStruk, type FormatId, type Kertas, type Setelan, type Transaksi, type Usaha } from './template';
 
-const usaha: Usaha = { nama: 'POM MINI', alamat: 'JL. CONTOH\nPALU', telepon: '0800', footer: '', logo: '' };
+const usaha: Usaha = { nama: 'POM MINI', alamat: 'JL. CONTOH\nPALU', telepon: '0800', logo: '' };
 const trx: Transaksi = {
   nomor: '11', waktu: new Date(2025, 7, 14, 0, 47, 14).getTime(), dicetak: new Date(2025, 7, 14, 0, 48).getTime(), shift: '3', pompa: '2', selang: '1', operator: 'SITI',
   jenis: 'BENSIN', harga: 10000, liter: 1.5, total: 15000, bayar: 20000, plat: 'L1234WR', odometer: '098765432',
@@ -80,6 +80,16 @@ it('nomor dan waktu wajib diisi sendiri', () => {
   expect(periksa(usaha, set(1), { ...trx, waktu: 0 })).toContain('waktu penjualan');
   expect(periksa(usaha, set(1), { ...trx, waktu: trx.dicetak + 3_600_000 })).toContain('lewat dari sekarang');
   for (const f of FORMAT_IDS) expect(isi(f, { ...trx, waktu: 0 }).join()).not.toMatch(/1970|NaN|undefined/);
+});
+it('tulisan penutup bisa diganti dan dikosongkan di semua format', () => {
+  const baris = (f: FormatId, penutup?: string) => susunStruk({ ...usaha, penutup }, set(f), trx).baris
+    .flatMap((b) => (b.jenis === 'teks' ? [b.isi.map((p) => p.teks).join('')] : [])).join('\n');
+  for (const f of FORMAT_IDS) {
+    expect(baris(f)).toContain('TERIMA KASIH');
+    expect(baris(f, 'Hati-hati di jalan\nDatang lagi')).toMatch(/Hati-hati di jalan\nDatang lagi$/);
+    expect(baris(f, 'Hati-hati')).not.toContain('TERIMA KASIH');
+    expect(baris(f, '')).not.toContain('TERIMA KASIH');
+  }
 });
 it('memeriksa isian', () => {
   expect(periksa(usaha, set(2), trx)).toBe('');

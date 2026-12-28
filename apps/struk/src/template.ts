@@ -4,7 +4,7 @@ export type FormatId = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
 export type Kertas = 58 | 80;
 export type Kolom = 'shift' | 'pompa' | 'selang' | 'operator' | 'bayar' | 'plat' | 'odometer';
 
-export interface Usaha { nama: string; alamat: string; telepon: string; footer: string; logo: string }
+export interface Usaha { nama: string; alamat: string; telepon: string; penutup?: string; logo: string }
 export interface Setelan { kertas: Kertas; format: FormatId; potong: boolean }
 export interface Transaksi {
   nomor: string;
@@ -31,6 +31,10 @@ export const KOLOM: Record<FormatId, Kolom[]> = {
 };
 export const PAKAI_LOGO: Record<FormatId, boolean> = { 1: true, 2: true, 3: true, 4: true, 5: false, 6: true, 7: true, 8: false, 9: true };
 export const PAKAI_TELEPON: Record<FormatId, boolean> = { 1: false, 2: false, 3: false, 4: false, 5: false, 6: false, 7: false, 8: true, 9: true };
+
+/** Tulisan penutup bawaan, dipakai selama pengguna belum mengubahnya. */
+export const penutupBawaan = (f: FormatId): string =>
+  f === 8 ? 'TERIMA KASIH\nDAN\nSELAMAT JALAN' : f === 9 ? 'TERIMA KASIH DAN SELAMAT JALAN' : 'TERIMA KASIH\nSAMPAI JUMPA';
 
 type Ukuran = '1x1' | '1x2' | '2x2';
 type Rata = 'left' | 'center';
@@ -81,13 +85,14 @@ export function susunStruk(u: Usaha, s: Setelan, t: Transaksi, salinan = false):
     if (telp && u.telepon.trim()) tulis(`${telp} ${u.telepon}`, { rata });
     if (salinan) tulis('*** SALINAN ***', { bold: true, rata });
   };
-  const penutup = (rata: Rata, bawaan = 'TERIMA KASIH\nSAMPAI JUMPA') => {
+  const penutup = (rata: Rata) => {
     // Struk yang dibuat menyusul memuat dua waktu: waktu penjualan dan waktu cetak.
     if (menyusul(t)) {
       const c = new Date(t.dicetak);
       tulis(`Dicetak ${dua(c.getDate())}/${dua(c.getMonth() + 1)}/${c.getFullYear()} ${dua(c.getHours())}:${dua(c.getMinutes())}`, { rata });
     }
-    tulis(u.footer.trim() || bawaan, { rata });
+    const teks = u.penutup ?? penutupBawaan(f);
+    if (teks.trim()) tulis(teks, { rata });
   };
 
   const d = new Date(t.waktu);
@@ -217,7 +222,7 @@ export function susunStruk(u: Usaha, s: Setelan, t: Transaksi, salinan = false):
       ],
     });
     garis();
-    penutup('left', 'TERIMA KASIH\nDAN\nSELAMAT JALAN');
+    penutup('left');
   } else {
     kop('left', '1x2', false, 'TLP.');
     garis();
@@ -233,7 +238,7 @@ export function susunStruk(u: Usaha, s: Setelan, t: Transaksi, salinan = false):
     garis();
     label('Operator', 14, t.operator);
     garis();
-    penutup('center', 'TERIMA KASIH DAN SELAMAT JALAN');
+    penutup('center');
   }
   baris.push({ jenis: 'spasi', jumlah: 3 });
   return { baris, kolom, font, lebarSel: font === 'B' ? 9 : 12, lebar: s.kertas === 80 ? 576 : 384 };
@@ -271,7 +276,7 @@ export function keEscPos(s: Struk, potong: boolean, logo?: MonoBitmap): Uint8Arr
 
 /** Struk ini untuk usaha sendiri, bukan tiruan struk SPBU resmi. */
 export function identitasResmi(u: Usaha): boolean {
-  const teks = [u.nama, u.alamat, u.footer].join('\n');
+  const teks = [u.nama, u.alamat, u.penutup ?? ''].join('\n');
   return /pertamina/i.test(teks) || /spbu(?!\s*mini)/i.test(teks) || /\b\d{2}\.\d{3}\.\d{2,3}\b/.test(teks);
 }
 

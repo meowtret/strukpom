@@ -24,7 +24,7 @@ textarea{resize:vertical}
 #formats label:has(:focus-visible){outline:3px solid #7ba7de}
 #formats input{position:absolute;opacity:0;width:1px;height:1px}
 #formats img{width:100%;height:150px;object-fit:contain;object-position:top;background:#fff}
-#sekarang{margin-top:10px}
+#sekarang,#penutup-bawaan{margin-top:10px}
 fieldset:disabled{opacity:.6}[hidden]{display:none!important}.ket{font-size:.88rem;color:var(--soft);margin:10px 0 0}
 #hasil{display:grid;gap:16px;align-content:start;position:sticky;top:16px;align-self:start}
 #kertas{max-height:62vh;overflow:auto;padding:16px;background:#cfd6dd;border-radius:6px;text-align:center}
