@@ -34,7 +34,11 @@ function satuBerkas(): Plugin {
   };
 }
 
+/** Waktu build (WITA), ditampilkan di halaman supaya versi yang terbuka bisa dicek. */
+const versi = new Date(Date.now() + 8 * 3_600_000).toISOString().slice(0, 16).replace('T', ' ');
+
 export default defineConfig({
+  define: { __VERSI__: JSON.stringify(versi) },
   base: './',
   plugins: [satuBerkas()],
   resolve: { alias: { '@thermal-studio/core': path.resolve(here, '../../packages/core/src/index.ts') } },

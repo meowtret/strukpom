@@ -7,6 +7,7 @@ import {
   type Kolom, type Setelan, type Transaksi, type Usaha,
 } from './template';
 
+declare const __VERSI__: string;
 const $ = <T extends HTMLElement = HTMLInputElement>(id: string) => document.getElementById(id) as T;
 interface Arsip { usaha: Usaha; setelan: Setelan; trx: Transaksi }
 
@@ -191,7 +192,9 @@ async function pilih(jenis: JenisPrinter): Promise<boolean> {
   catch (e) {
     const kosong = e instanceof DOMException && e.name === 'NotFoundError';
     pesanPrinter(!kosong ? galat(e) : jenis === 'pasangan'
-      ? `Printer tidak muncul? Pasangkan dulu di ${DAFTAR}, lalu tekan tombol ini lagi.`
+      ? WINDOWS
+        ? 'Port COM tidak muncul? Tutup semua jendela Chrome, buka lagi, lalu ulangi. Bisa juga coba tombol "Cari printer di sekitar".'
+        : `Printer tidak muncul? Pasangkan dulu di ${DAFTAR}, lalu tekan tombol ini lagi.`
       : `Printer tidak muncul? Pasangkan dulu di ${DAFTAR}, lalu pakai tombol "Pilih printer yang sudah dipasangkan".`, true);
     return false;
   }
@@ -349,3 +352,15 @@ $('baru').addEventListener('click', () => { terkunci = null; trx = transaksiBaru
 
 $<HTMLDetailsElement>('d-usaha').open = !usaha.nama;
 susunForm(); susunRiwayat(); void gantiLogo(usaha.logo);
+
+$('versi').textContent = __VERSI__;
+// GitHub Pages menyuruh browser menyimpan halaman 10 menit, jadi versi lama bisa tetap terbuka.
+if (location.protocol.startsWith('http')) {
+  fetch(location.pathname, { cache: 'no-store' })
+    .then((r) => (r.ok ? r.text() : __VERSI__))
+    .then((html) => { $('p-baru').hidden = html.includes(__VERSI__); })
+    .catch(() => undefined);
+}
+$('muat-baru').addEventListener('click', () => {
+  void fetch(location.href, { cache: 'reload' }).finally(() => location.reload());
+});
