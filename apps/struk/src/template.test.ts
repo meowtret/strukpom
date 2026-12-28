@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bacaAngka, FORMAT_IDS, identitasResmi, keEscPos, periksa, susunStruk, type FormatId, type Kertas, type Setelan, type Transaksi, type Usaha } from './template';
+import { bacaAngka, blangko, FORMAT_IDS, identitasResmi, keEscPos, periksa, susunStruk, type FormatId, type Kertas, type Setelan, type Transaksi, type Usaha } from './template';
 
 const usaha: Usaha = { nama: 'POM MINI', alamat: 'JL. CONTOH\nPALU', telepon: '0800', logo: '' };
 const trx: Transaksi = {
@@ -75,11 +75,21 @@ it('struk menyusul memuat waktu cetak, struk langsung tidak', () => {
     expect(isi(f).some((l) => l.startsWith('Dicetak'))).toBe(false);
   }
 });
-it('nomor dan waktu wajib diisi sendiri', () => {
-  expect(periksa(usaha, set(1), { ...trx, nomor: '' })).toContain('nomor nota');
-  expect(periksa(usaha, set(1), { ...trx, waktu: 0 })).toContain('waktu penjualan');
+it('semua kolom boleh kosong dan tercetak kosong', () => {
+  const u: Usaha = { nama: '', alamat: '', telepon: '', logo: '' };
+  const t: Transaksi = { nomor: '', waktu: 0, dicetak: Date.now(), shift: '', pompa: '', selang: '', operator: '', jenis: '', harga: 0, liter: 0, total: 0, bayar: 0, plat: '', odometer: '' };
+  expect(blangko(t)).toBe(true);
+  expect(blangko(trx)).toBe(false);
+  for (const f of FORMAT_IDS) {
+    expect(periksa(u, set(f), t)).toBe('');
+    const s = susunStruk(u, set(f), t);
+    const teks = s.baris.flatMap((b) => (b.jenis === 'teks' ? [b.isi.map((p) => p.teks).join('')] : [])).join('\n');
+    expect(teks).not.toMatch(/\d|NaN|undefined/);
+    expect(keEscPos(s, false).length).toBeGreaterThan(50);
+  }
+});
+it('waktu penjualan tidak boleh di masa depan', () => {
   expect(periksa(usaha, set(1), { ...trx, waktu: trx.dicetak + 3_600_000 })).toContain('lewat dari sekarang');
-  for (const f of FORMAT_IDS) expect(isi(f, { ...trx, waktu: 0 }).join()).not.toMatch(/1970|NaN|undefined/);
 });
 it('tulisan penutup bisa diganti dan dikosongkan di semua format', () => {
   const baris = (f: FormatId, penutup?: string) => susunStruk({ ...usaha, penutup }, set(f), trx).baris

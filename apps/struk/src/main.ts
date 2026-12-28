@@ -3,7 +3,7 @@ import { ditherRgbaToMonoBitmap, monoBitmapToRgba, type MonoBitmap } from '@ther
 import { openRawBtAndroid, printViaWebUsb } from './hardwarePrint';
 import { didukung, pilihPrinter, pulihkanPrinter, strukTes, type JenisPrinter, type Printer } from './printerBluetooth';
 import {
-  bacaAngka, FORMAT_IDS, keEscPos, KOLOM, penutupBawaan, periksa, rupiah, susunStruk,
+  bacaAngka, blangko, FORMAT_IDS, keEscPos, KOLOM, penutupBawaan, periksa, rupiah, susunStruk,
   type Kolom, type Setelan, type Transaksi, type Usaha,
 } from './template';
 
@@ -148,7 +148,7 @@ function susunRiwayat(): void {
   if (!riwayat.length) { wadah.textContent = 'Belum ada struk yang dicetak.'; return; }
   wadah.replaceChildren(...riwayat.map((a) => {
     const d = document.createElement('div'); d.className = 'riw';
-    const s = document.createElement('span'); s.textContent = `Nota ${a.trx.nomor}, ${rupiah(a.trx.total)}`;
+    const s = document.createElement('span'); s.textContent = `Nota ${a.trx.nomor || 'tanpa nomor'}, ${rupiah(a.trx.total)}`;
     const b = document.createElement('button'); b.type = 'button'; b.className = 'btn'; b.textContent = 'Buka';
     b.addEventListener('click', () => void buka(a));
     d.append(s, b); return d;
@@ -158,7 +158,7 @@ async function buka(a: Arsip): Promise<void> {
   terkunci = a;
   logo = await siapkanLogo(a.usaha.logo, a.setelan.kertas).catch(() => undefined);
   segarkan();
-  pesan(`Nota ${a.trx.nomor} dibuka. Cetakannya bertanda SALINAN.`);
+  pesan(`Nota ${a.trx.nomor || 'tanpa nomor'} dibuka. Cetakannya bertanda SALINAN.`);
 }
 
 function catat(a: Arsip): void {
@@ -225,7 +225,7 @@ async function cetak(via: string): Promise<void> {
       openRawBtAndroid(bytes);
     } else if (via === 'png') {
       const l = document.createElement('a');
-      l.href = c.toDataURL('image/png'); l.download = `struk-${a.trx.nomor.replace(/[^\w-]+/g, "-")}${salinan ? '-salinan' : ''}.png`; l.click();
+      l.href = c.toDataURL('image/png'); l.download = `struk-${(a.trx.nomor || 'kosong').replace(/[^\w-]+/g, '-')}${salinan ? '-salinan' : ''}.png`; l.click();
     } else {
       const mm = a.setelan.kertas;
       const isi = mm === 80 ? 76 : 54;
@@ -238,9 +238,10 @@ async function cetak(via: string): Promise<void> {
       window.print();
     }
   } catch (e) { return pesan(galat(e), true); }
+  if (blangko(a.trx)) return pesan(via === 'png' ? 'Struk kosong disimpan.' : 'Struk kosong dikirim ke printer.');
   if (!salinan) catat(a);
   segarkan();
-  pesan(`Nota ${a.trx.nomor} ${via === 'png' ? 'disimpan' : 'dikirim ke printer'}. Cetakan berikutnya bertanda SALINAN.`);
+  pesan(`Nota ${a.trx.nomor || 'tanpa nomor'} ${via === 'png' ? 'disimpan' : 'dikirim ke printer'}. Cetakan berikutnya bertanda SALINAN.`);
 }
 
 for (const k of ['nama', 'alamat', 'telepon'] as const) {

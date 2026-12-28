@@ -51,10 +51,10 @@ const BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', '
 const dua = (n: number) => String(n).padStart(2, '0');
 
 /** Angka gaya 10,000 dan 1.5 */
-const koma = (n: number, min = 0) => new Intl.NumberFormat('en-US', { minimumFractionDigits: min, maximumFractionDigits: 2 }).format(n);
+const koma = (n: number, min = 0) => !n ? '' : new Intl.NumberFormat('en-US', { minimumFractionDigits: min, maximumFractionDigits: 2 }).format(n);
 /** Angka gaya 10.000 dan 1,5 */
-const titik = (n: number) => new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 }).format(n);
-export const rupiah = (n: number) => `Rp ${titik(Math.round(n))}`;
+const titik = (n: number) => !n ? '' : new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 }).format(n);
+export const rupiah = (n: number) => `Rp ${titik(Math.round(n)) || '0'}`;
 
 export function susunStruk(u: Usaha, s: Setelan, t: Transaksi, salinan = false): Struk {
   const f = s.format;
@@ -114,12 +114,12 @@ export function susunStruk(u: Usaha, s: Setelan, t: Transaksi, salinan = false):
     kanan('', `${awalan}${koma(t.bayar)}`);
     if (!denganKembali) return;
     pas('CHANGE');
-    kanan('', `${minus && kembali > 0 ? '-' : ''}${awalan}${koma(kembali)}`);
+    kanan('', `${minus && kembali > 0 ? '-' : ''}${awalan}${koma(kembali) || '0'}`);
   };
 
   if (f === 1) {
     kop('left', '1x2');
-    tulis(`${tglPanjang} ${jam}`);
+    if (ada) tulis(`${tglPanjang} ${jam}`); else jeda();
     baris.push({ jenis: 'garis', kolom: 35, tebal: 2 });
     label('Nomor Pompa', 13, t.pompa);
     label('Nomor Selang', 13, t.selang);
@@ -174,8 +174,8 @@ export function susunStruk(u: Usaha, s: Setelan, t: Transaksi, salinan = false):
     kanan('Pump No.', t.pompa);
     kanan('Grade', t.jenis);
     kanan('Volume(L)', koma(t.liter));
-    kanan('Unit Price(Rp./L)', String(t.harga));
-    kanan('Amount(Rp.)', String(t.total), kolom, true);
+    kanan('Unit Price(Rp./L)', t.harga ? String(t.harga) : '');
+    kanan('Amount(Rp.)', t.total ? String(t.total) : '', kolom, true);
     jeda();
     kanan('Vehicle No.', t.plat);
     jeda();
@@ -187,7 +187,7 @@ export function susunStruk(u: Usaha, s: Setelan, t: Transaksi, salinan = false):
     label('Pulau/Pompa', 12, t.pompa);
     label('Operator', 12, t.operator);
     label('Jenis BBM', 12, t.jenis);
-    label('Volume', 12, `${koma(t.liter, 2)} liter`);
+    label('Volume', 12, t.liter ? `${koma(t.liter, 2)} liter` : '');
     garis();
     pas('Informasi Harga BBM (Rp/Liter)');
     label('Harga Jual', 19, koma(t.harga).padStart(6));
@@ -202,7 +202,7 @@ export function susunStruk(u: Usaha, s: Setelan, t: Transaksi, salinan = false):
   } else if (f === 8) {
     kop('left', '2x2', false, 'Tlp.');
     jeda();
-    tulis(`${tglPanjang} ${jamPenuh}`);
+    if (ada) tulis(`${tglPanjang} ${jamPenuh}`); else jeda();
     garis();
     label('Nomor Nota', 13, no);
     label('Nomor Pompa', 13, t.pompa);
@@ -226,7 +226,7 @@ export function susunStruk(u: Usaha, s: Setelan, t: Transaksi, salinan = false):
   } else {
     kop('left', '1x2', false, 'TLP.');
     garis();
-    tulis(`${tglPanjang} ${jamPenuh}`);
+    if (ada) tulis(`${tglPanjang} ${jamPenuh}`); else jeda();
     garis();
     label('No. Pompa', 14, t.pompa);
     label('No. Selang', 14, t.selang);
@@ -283,14 +283,13 @@ export function identitasResmi(u: Usaha): boolean {
 const TOLERANSI = 15 * 60_000;
 export const menyusul = (t: Transaksi): boolean => t.waktu > 0 && t.dicetak - t.waktu > TOLERANSI;
 
+/** Blangko: belum ada data penjualan, jadi boleh dicetak berulang tanpa dicatat. */
+export const blangko = (t: Transaksi): boolean => !t.nomor.trim() && !t.waktu && !t.total && !t.liter && !t.bayar;
+
+/** Semua kolom boleh kosong; yang diperiksa hanya isian yang keliru. */
 export function periksa(u: Usaha, s: Setelan, t: Transaksi): string {
-  if (!u.nama.trim()) return 'Isi nama usaha dulu.';
   if (identitasResmi(u)) return 'Pakai nama usaha sendiri. Nama Pertamina dan nama atau nomor SPBU tidak bisa dicetak.';
-  if (!t.nomor.trim()) return 'Isi nomor nota dulu.';
-  if (!t.waktu) return 'Isi waktu penjualan dulu.';
   if (t.waktu - t.dicetak > TOLERANSI) return 'Waktu penjualan tidak boleh lewat dari sekarang.';
-  if (!t.jenis.trim()) return 'Isi jenis BBM dulu.';
-  if (!(t.harga > 0) || !(t.liter > 0)) return 'Isi harga per liter, lalu nominal atau liternya.';
   if (KOLOM[s.format].includes('bayar') && t.bayar > 0 && t.bayar < t.total) return `Uang diterima kurang ${rupiah(t.total - t.bayar)}.`;
   return '';
 }
