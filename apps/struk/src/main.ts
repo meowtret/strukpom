@@ -1,7 +1,7 @@
 import './style.css';
 import { ditherRgbaToMonoBitmap, monoBitmapToRgba, type MonoBitmap } from '@thermal-studio/core';
 import { openRawBtAndroid, printViaWebUsb } from './hardwarePrint';
-import { didukung, pilihPrinter, pulihkanPrinter, strukTes, type JenisPrinter, type Printer } from './printerBluetooth';
+import { didukung, pilihPrinter, pulihkanPrinter, strukTes, TidakMenjawab, type JenisPrinter, type Printer } from './printerBluetooth';
 import {
   bacaAngka, blangko, FORMAT_IDS, keEscPos, KOLOM, penutupBawaan, periksa, rupiah, susunStruk,
   type Kolom, type Setelan, type Transaksi, type Usaha,
@@ -169,14 +169,19 @@ function catat(a: Arsip): void {
   susunRiwayat();
 }
 
+const WINDOWS = /Windows/i.test(navigator.userAgent);
 function galat(e: unknown): string {
   const m = e instanceof Error ? e.message : String(e);
+  if (e instanceof TidakMenjawab || /failed to open serial port/i.test(m)) {
+    return `Printer tidak menjawab. Pastikan printer menyala dan tidak sedang dipakai aplikasi lain${WINDOWS ? ', lalu pilih ulang printer dan coba port COM yang satunya' : ''}.`;
+  }
   if (e instanceof DOMException && e.name === 'NotFoundError') return 'Tidak ada printer yang dipilih.';
   if (/not supported/i.test(m)) return 'Browser ini tidak mendukung cara cetak itu. Pakai Chrome atau Edge, atau pilih cara lain.';
   return `Struk gagal dikirim ke printer. Periksa apakah printer menyala, lalu coba lagi. (${m})`;
 }
 
 let printer: Printer | null = null;
+const DAFTAR = WINDOWS ? 'pengaturan Bluetooth Windows' : 'pengaturan Bluetooth HP';
 function tampilPrinter(): void {
   $('p-nama').textContent = printer ? `Dipakai: ${printer.nama}` : 'Belum ada printer yang dipilih.';
   $<HTMLButtonElement>('p-tes').disabled = !printer;
@@ -186,8 +191,8 @@ async function pilih(jenis: JenisPrinter): Promise<boolean> {
   catch (e) {
     const kosong = e instanceof DOMException && e.name === 'NotFoundError';
     pesanPrinter(!kosong ? galat(e) : jenis === 'pasangan'
-      ? 'Printer tidak muncul? Pasangkan dulu di pengaturan Bluetooth HP, lalu tekan tombol ini lagi.'
-      : 'Printer tidak muncul? Pasangkan dulu di pengaturan Bluetooth HP, lalu pakai tombol "Pilih printer yang sudah dipasangkan".', true);
+      ? `Printer tidak muncul? Pasangkan dulu di ${DAFTAR}, lalu tekan tombol ini lagi.`
+      : `Printer tidak muncul? Pasangkan dulu di ${DAFTAR}, lalu pakai tombol "Pilih printer yang sudah dipasangkan".`, true);
     return false;
   }
   simpan('printer', { jenis: printer.jenis, id: printer.id });
@@ -336,6 +341,7 @@ $('p-tes').addEventListener('click', async () => {
   catch (e) { pesanPrinter(galat(e), true); }
   tombol.disabled = false;
 });
+$('p-windows').hidden = !WINDOWS;
 tampilPrinter();
 void pulihkanPrinter(baca('printer', null)).then((p) => { if (p && !printer) { printer = p; tampilPrinter(); } });
 $('form').addEventListener('submit', (e) => e.preventDefault());
