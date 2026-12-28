@@ -1,0 +1,9 @@
+{
+  "name": "strukpom",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "pnpm -r test",
+    "build": "pnpm --filter @thermal-studio/struk build && cp apps/struk/dist/index.html index.html"
+  }
+}

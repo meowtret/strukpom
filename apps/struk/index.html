@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Struk Thermal</title>
+</head>
+<body>
+<header><h1>Struk Thermal</h1><span id="nomor"></span></header>
+<main>
+<form id="form" autocomplete="off">
+  <details id="d-usaha"><summary>Identitas usaha</summary>
+    <label>Nama usaha<input id="u-nama" maxlength="60" placeholder="Isi nama usaha sendiri"></label>
+    <label>Alamat<textarea id="u-alamat" rows="2"></textarea></label>
+    <label>Telepon<input id="u-telepon" inputmode="tel"></label>
+    <label>Pesan di bawah struk<textarea id="u-footer" rows="2"></textarea></label>
+    <div class="row"><label class="btn">Pilih logo<input type="file" id="u-logo" accept="image/*" hidden></label>
+    <button type="button" id="hapus-logo" class="btn">Hapus logo</button></div>
+  </details>
+  <fieldset id="f-template"><legend>Template</legend><div id="templates"></div>
+    <div class="row"><label>Kertas<select id="s-kertas"><option value="58">58 mm</option><option value="80">80 mm</option></select></label>
+    <label class="cek"><input type="checkbox" id="s-potong"> Potong kertas otomatis</label></div>
+  </fieldset>
+  <fieldset id="f-trx"><legend>Transaksi</legend>
+    <div id="kolom"></div>
+    <div id="items"></div>
+    <button type="button" id="tambah" class="btn">Tambah barang</button>
+    <div class="grid">
+      <label>Diskon (Rp)<input id="t-diskon" inputmode="numeric"></label>
+      <label>Servis (%)<input id="t-servis" inputmode="decimal"></label>
+      <label>Pajak (%)<input id="t-pajak" inputmode="decimal"></label>
+      <label>Cara bayar<select id="t-metode"><option>Tunai</option><option>QRIS</option><option>Transfer</option><option>Kartu</option></select></label>
+      <label>Dibayar (Rp)<input id="t-bayar" inputmode="numeric"></label>
+    </div>
+  </fieldset>
+  <details><summary>Riwayat struk</summary><div id="riwayat"></div></details>
+</form>
+<section id="hasil" aria-label="Pratinjau dan cetak">
+  <div id="kertas"><img id="pratinjau" alt=""></div>
+  <div id="panel">
+    <p id="total"></p>
+    <div id="cetak">
+      <button type="button" data-via="bluetooth" class="btn utama">Cetak Bluetooth</button>
+      <button type="button" data-via="usb" class="btn">Cetak USB</button>
+      <button type="button" data-via="rawbt" class="btn">Cetak lewat RawBT</button>
+      <button type="button" data-via="sistem" class="btn">Cetak dari printer sistem</button>
+      <button type="button" data-via="png" class="btn">Simpan gambar</button>
+    </div>
+    <p id="pesan" role="status"></p>
+    <button type="button" id="baru" class="btn">Buat struk baru</button>
+  </div>
+</section>
+</main>
+<img id="cetak-img" alt="">
+<script type="module" src="./src/main.ts"></script>
+</body>
+</html>
