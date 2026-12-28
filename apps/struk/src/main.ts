@@ -188,7 +188,12 @@ function tampilPrinter(): void {
   $<HTMLButtonElement>('p-tes').disabled = !printer;
 }
 async function pilih(jenis: JenisPrinter): Promise<boolean> {
-  try { printer = await pilihPrinter(jenis); }
+  try {
+    const baru = await pilihPrinter(jenis);
+    await printer?.putus();
+    printer = baru;
+    printer.siapkan();
+  }
   catch (e) {
     const kosong = e instanceof DOMException && e.name === 'NotFoundError';
     pesanPrinter(!kosong ? galat(e) : jenis === 'pasangan'
@@ -327,7 +332,17 @@ for (const k of [...TEKS, ...ANGKA]) {
     segarkan();
   });
 }
-document.querySelectorAll<HTMLButtonElement>('#cetak button').forEach((b) => b.addEventListener('click', () => void cetak(b.dataset.via!)));
+const tombolCetak = document.querySelectorAll<HTMLButtonElement>('#cetak button');
+tombolCetak.forEach((b) => b.addEventListener('click', async () => {
+  tombolCetak.forEach((x) => { x.disabled = true; });
+  try { await cetak(b.dataset.via!); } finally {
+    // Jeda singkat supaya klik ganda tidak mencetak dua lembar.
+    setTimeout(() => tombolCetak.forEach((x) => { x.disabled = false; }), 800);
+  }
+}));
+// Mulai menyambung saat transaksi diisi, supaya printer sudah siap ketika tombol cetak ditekan.
+$('f-trx').addEventListener('focusin', () => printer?.siapkan());
+window.addEventListener('pagehide', () => void printer?.putus());
 $('form').addEventListener('input', () => { if (!terkunci) pesan(''); });
 for (const jenis of ['pasangan', 'ble'] as const) {
   const b = $<HTMLButtonElement>(`p-${jenis}`);

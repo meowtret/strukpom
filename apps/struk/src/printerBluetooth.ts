@@ -1,6 +1,11 @@
 /** Memilih printer Bluetooth sekali, lalu memakainya lagi untuk cetakan berikutnya. */
 export type JenisPrinter = 'pasangan' | 'ble';
-export interface Printer { jenis: JenisPrinter; id: string; nama: string; kirim(bytes: Uint8Array): Promise<void> }
+export interface Printer { jenis: JenisPrinter; id: string; nama: string;
+  /** Menyambungkan lebih awal supaya cetakan pertama tidak menunggu. Kegagalan diabaikan. */
+  siapkan(): void;
+  kirim(bytes: Uint8Array): Promise<void>;
+  putus(): Promise<void>;
+}
 
 const LAYANAN_BLE = [
   '000018f0-0000-1000-8000-00805f9b34fb',
@@ -24,6 +29,7 @@ interface Perangkat {
   id: string;
   name?: string;
   gatt?: {
+    connected: boolean;
     connect(): Promise<{ getPrimaryServices(): Promise<Array<{ getCharacteristics(): Promise<Karakteristik[]> }>> }>;
     disconnect(): void;
   };
@@ -44,48 +50,121 @@ function batasi<T>(p: Promise<T>): Promise<T> {
   return Promise.race([p, habis]).finally(() => clearTimeout(t));
 }
 
+/** Satu sambungan yang sedang terbuka. */
+interface Saluran {
+  hidup(): boolean;
+  tulis(bytes: Uint8Array, potonganTerkirim: () => void): Promise<void>;
+  tutup(): Promise<void>;
+}
+const DIAM_MAKS = 3 * 60_000;
+
+/**
+ * Membuka sambungan Bluetooth makan waktu beberapa detik, jadi sambungan dipakai lagi untuk cetakan
+ * berikutnya dan baru dilepas setelah tiga menit diam, supaya printer bisa dipakai perangkat lain.
+ */
+function pertahankan(buka: () => Promise<Saluran>): Pick<Printer, 'siapkan' | 'kirim' | 'putus'> {
+  let saluran: Promise<Saluran> | null = null;
+  let antre: Promise<unknown> = Promise.resolve();
+  let diam: ReturnType<typeof setTimeout> | undefined;
+  const lepas = async () => {
+    clearTimeout(diam);
+    const lama = saluran;
+    saluran = null;
+    await lama?.then((s) => s.tutup()).catch(() => undefined);
+  };
+  const tunda = () => { clearTimeout(diam); diam = setTimeout(() => void giliran(lepas), DIAM_MAKS); };
+  const sambung = async (): Promise<{ s: Saluran; baru: boolean }> => {
+    if (saluran) {
+      const s = await saluran.catch(() => null);
+      if (s?.hidup()) return { s, baru: false };
+      await lepas();
+    }
+    saluran = buka();
+    try { return { s: await saluran, baru: true }; } catch (e) { saluran = null; throw e; }
+  };
+  const giliran = <T>(kerja: () => Promise<T>): Promise<T> => {
+    const hasil = antre.then(kerja);
+    antre = hasil.catch(() => undefined);
+    return hasil;
+  };
+  return {
+    siapkan: () => { void giliran(async () => { await sambung(); tunda(); }).catch(() => undefined); },
+    putus: () => giliran(lepas),
+    kirim: (bytes) => giliran(async () => {
+      for (;;) {
+        const { s, baru } = await sambung();
+        let terkirim = false;
+        try {
+          await s.tulis(bytes, () => { terkirim = true; });
+          return tunda();
+        } catch (e) {
+          await lepas();
+          // Sambungan lama ternyata putus dan belum ada yang terkirim: sambungkan ulang sekali.
+          if (baru || terkirim) throw e;
+        }
+      }
+    }),
+  };
+}
+
 function dariPort(port: Port): Printer {
+  const tutup = () => Promise.race([port.close().catch(() => undefined), jeda(2000)]) as Promise<void>;
   return {
     jenis: 'pasangan', id: '', nama: 'Printer yang sudah dipasangkan',
-    async kirim(bytes) {
-      await batasi(port.open({ baudRate: 9600 }));
-      if (!port.writable) throw new Error('Port printer tidak bisa ditulisi');
-      const w = port.writable.getWriter();
-      try {
-        for (let i = 0; i < bytes.length; i += 512) await batasi(w.write(bytes.slice(i, i + 512)));
-        await batasi(w.close()); // menunggu semua data terkirim
-      } catch (e) {
-        void w.abort().catch(() => undefined);
-        throw e;
-      } finally {
-        w.releaseLock();
-        await Promise.race([port.close().catch(() => undefined), jeda(2000)]);
-      }
-    },
+    ...pertahankan(async () => {
+      try { await batasi(port.open({ baudRate: 9600 })); }
+      catch (e) { if (e instanceof TidakMenjawab) void tutup(); throw e; }
+      return {
+        hidup: () => port.writable !== null,
+        tutup,
+        async tulis(bytes, potonganTerkirim) {
+          if (!port.writable) throw new Error('Port printer tidak bisa ditulisi');
+          const w = port.writable.getWriter();
+          try {
+            for (let i = 0; i < bytes.length; i += 512) {
+              await batasi(w.write(bytes.slice(i, i + 512)));
+              potonganTerkirim();
+            }
+            await batasi(w.close()); // menunggu semua data terkirim; port tetap terbuka
+          } catch (e) {
+            void w.abort().catch(() => undefined);
+            throw e;
+          } finally { w.releaseLock(); }
+        },
+      };
+    }),
   };
 }
 
 function dariPerangkat(p: Perangkat): Printer {
   return {
     jenis: 'ble', id: p.id, nama: p.name || 'Printer tanpa nama',
-    async kirim(bytes) {
-      if (!p.gatt) throw new Error('Perangkat ini tidak menerima sambungan');
-      const server = await p.gatt.connect();
+    ...pertahankan(async () => {
+      const gatt = p.gatt;
+      if (!gatt) throw new Error('Perangkat ini tidak menerima sambungan');
+      const server = await batasi(gatt.connect());
+      let tujuan: Karakteristik | undefined;
       try {
-        let tujuan: Karakteristik | undefined;
         for (const s of await server.getPrimaryServices()) {
           tujuan = (await s.getCharacteristics()).find((k) => k.properties.writeWithoutResponse || k.properties.write);
           if (tujuan) break;
         }
         if (!tujuan) throw new Error('Perangkat ini bukan printer yang dikenali');
-        for (let i = 0; i < bytes.length; i += 100) {
-          const d = bytes.slice(i, i + 100);
-          if (tujuan.properties.write) await tujuan.writeValueWithResponse(d);
-          else { await tujuan.writeValueWithoutResponse(d); await jeda(15); }
-        }
-        await jeda(300); // beri waktu printer menerima potongan terakhir
-      } finally { p.gatt.disconnect(); }
-    },
+      } catch (e) { gatt.disconnect(); throw e; }
+      const k = tujuan;
+      return {
+        hidup: () => gatt.connected,
+        async tutup() { await jeda(300); gatt.disconnect(); }, // beri waktu potongan terakhir sampai
+        async tulis(bytes, potonganTerkirim) {
+          for (let i = 0; i < bytes.length; i += 100) {
+            const d = bytes.slice(i, i + 100);
+            if (k.properties.write) await batasi(k.writeValueWithResponse(d));
+            else { await batasi(k.writeValueWithoutResponse(d)); await jeda(15); }
+            potonganTerkirim();
+          }
+        },
+      };
+    }),
   };
 }
 
