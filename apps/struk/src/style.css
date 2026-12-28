@@ -31,6 +31,7 @@ fieldset:disabled{opacity:.6}[hidden]{display:none!important}.ket{font-size:.88r
 #pratinjau{max-width:100%;background:#fff;box-shadow:0 1px 4px #0003;vertical-align:top}
 #pratinjau.k58{width:290px}#pratinjau.k80{width:400px}
 #total{font-size:1.3rem;font-weight:700;margin:0 0 10px;font-variant-numeric:tabular-nums}
+#printer{border:1px solid var(--line);border-radius:6px;background:var(--card);padding:14px 16px;margin-bottom:12px}#printer h2{font-size:1rem;margin:0}#printer p{margin:6px 0 0}#p-pesan.salah{color:#a3261b}
 #cetak{display:grid;grid-template-columns:1fr 1fr;gap:8px}#cetak .utama{grid-column:1/-1}
 #pesan{min-height:1.4em;margin:10px 0}#pesan.salah{color:#a3261b}
 .riw{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}

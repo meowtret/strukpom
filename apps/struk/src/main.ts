@@ -1,6 +1,7 @@
 import './style.css';
 import { ditherRgbaToMonoBitmap, monoBitmapToRgba, type MonoBitmap } from '@thermal-studio/core';
-import { openRawBtAndroid, printViaWebBluetooth, printViaWebUsb } from './hardwarePrint';
+import { openRawBtAndroid, printViaWebUsb } from './hardwarePrint';
+import { didukung, pilihPrinter, pulihkanPrinter, strukTes, type JenisPrinter, type Printer } from './printerBluetooth';
 import {
   bacaAngka, FORMAT_IDS, keEscPos, KOLOM, penutupBawaan, periksa, rupiah, susunStruk,
   type Kolom, type Setelan, type Transaksi, type Usaha,
@@ -175,6 +176,30 @@ function galat(e: unknown): string {
   return `Struk gagal dikirim ke printer. Periksa apakah printer menyala, lalu coba lagi. (${m})`;
 }
 
+let printer: Printer | null = null;
+function tampilPrinter(): void {
+  $('p-nama').textContent = printer ? `Dipakai: ${printer.nama}` : 'Belum ada printer yang dipilih.';
+  $<HTMLButtonElement>('p-tes').disabled = !printer;
+}
+async function pilih(jenis: JenisPrinter): Promise<boolean> {
+  try { printer = await pilihPrinter(jenis); }
+  catch (e) {
+    const kosong = e instanceof DOMException && e.name === 'NotFoundError';
+    pesanPrinter(!kosong ? galat(e) : jenis === 'pasangan'
+      ? 'Printer tidak muncul? Pasangkan dulu di pengaturan Bluetooth HP, lalu tekan tombol ini lagi.'
+      : 'Printer tidak muncul? Pasangkan dulu di pengaturan Bluetooth HP, lalu pakai tombol "Pilih printer yang sudah dipasangkan".', true);
+    return false;
+  }
+  simpan('printer', { jenis: printer.jenis, id: printer.id });
+  tampilPrinter();
+  pesanPrinter('Printer dipilih. Tekan Tes cetak untuk mencobanya.');
+  return true;
+}
+function pesanPrinter(teks: string, salah = false): void {
+  $('p-pesan').textContent = teks;
+  $('p-pesan').classList.toggle('salah', salah);
+}
+
 async function cetak(via: string): Promise<void> {
   if (!terkunci) trx.dicetak = Date.now();
   const a = aktif();
@@ -184,11 +209,16 @@ async function cetak(via: string): Promise<void> {
     if (salah.includes('nama usaha')) { $<HTMLDetailsElement>('d-usaha').open = true; $('u-nama').focus(); }
     return pesan(salah, true);
   }
+  if (via === 'bluetooth' && !printer) {
+    $('printer').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    pesanPrinter('Pilih printer dulu, lalu tekan Cetak Bluetooth lagi.', true);
+    return pesan('Pilih printer Bluetooth dulu.', true);
+  }
   const c = gambar(a, salinan, logo);
   const bytes = keEscPos(susunStruk(a.usaha, a.setelan, a.trx, salinan), a.setelan.potong, logo);
   pesan('Mengirim ke printer...');
   try {
-    if (via === 'bluetooth') await printViaWebBluetooth(bytes);
+    if (via === 'bluetooth') await printer!.kirim(bytes);
     else if (via === 'usb') await printViaWebUsb(bytes);
     else if (via === 'rawbt') {
       if (!/Android/i.test(navigator.userAgent)) return pesan('RawBT hanya ada di Android.', true);
@@ -290,6 +320,23 @@ for (const k of [...TEKS, ...ANGKA]) {
 }
 document.querySelectorAll<HTMLButtonElement>('#cetak button').forEach((b) => b.addEventListener('click', () => void cetak(b.dataset.via!)));
 $('form').addEventListener('input', () => { if (!terkunci) pesan(''); });
+for (const jenis of ['pasangan', 'ble'] as const) {
+  const b = $<HTMLButtonElement>(`p-${jenis}`);
+  b.disabled = !didukung[jenis];
+  b.addEventListener('click', () => void pilih(jenis));
+}
+if (!didukung.pasangan && !didukung.ble) pesanPrinter('Browser ini tidak bisa memilih printer Bluetooth. Buka halaman ini di Chrome.', true);
+$('p-tes').addEventListener('click', async () => {
+  if (!printer) return;
+  const tombol = $<HTMLButtonElement>('p-tes');
+  tombol.disabled = true;
+  pesanPrinter('Mengirim tes cetak...');
+  try { await printer.kirim(strukTes(setelan.kertas)); pesanPrinter('Tes cetak terkirim.'); }
+  catch (e) { pesanPrinter(galat(e), true); }
+  tombol.disabled = false;
+});
+tampilPrinter();
+void pulihkanPrinter(baca('printer', null)).then((p) => { if (p && !printer) { printer = p; tampilPrinter(); } });
 $('form').addEventListener('submit', (e) => e.preventDefault());
 $('baru').addEventListener('click', () => { terkunci = null; trx = transaksiBaru(); susunForm(); void gantiLogo(usaha.logo); pesan(''); });
 
