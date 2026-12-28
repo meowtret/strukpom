@@ -3,7 +3,7 @@ import { ditherRgbaToMonoBitmap, monoBitmapToRgba, type MonoBitmap } from '@ther
 import { openRawBtAndroid, printViaWebUsb } from './hardwarePrint';
 import { didukung, pilihPrinter, pulihkanPrinter, strukTes, TidakMenjawab, type JenisPrinter, type Printer } from './printerBluetooth';
 import {
-  bacaAngka, blangko, FORMAT_IDS, keEscPos, KOLOM, penutupBawaan, periksa, rupiah, susunStruk,
+  bacaAngka, blangko, FORMAT_IDS, keEscPos, KOLOM, penutupBawaan, PAKAI_LOGO, periksa, rupiah, susunStruk, tataLogo,
   type Kolom, type Setelan, type Transaksi, type Usaha,
 } from './template';
 
@@ -32,7 +32,9 @@ const setelan: Setelan = {
 let riwayat: Arsip[] = baca('nota', []);
 let trx = transaksiBaru();
 let terkunci: Arsip | null = null; // struk yang sudah dicetak; cetak berikutnya adalah salinan
+let gambarLogo: HTMLImageElement | undefined;
 let logo: MonoBitmap | undefined;
+let muatan = 0;
 
 /** Isian yang biasanya sama untuk pembeli berikutnya diingat. */
 const TETAP = ['shift', 'pompa', 'selang', 'operator', 'jenis', 'harga'] as const;
@@ -52,16 +54,22 @@ function pesan(teks: string, salah = false): void {
 function muatGambar(src: string): Promise<HTMLImageElement> {
   return new Promise((ok, gagal) => { const i = new Image(); i.onload = () => ok(i); i.onerror = gagal; i.src = src; });
 }
-async function siapkanLogo(src: string, kertas: 58 | 80): Promise<MonoBitmap | undefined> {
-  if (!src) return undefined;
-  const img = await muatGambar(src);
-  const w = kertas === 80 ? 240 : 160;
-  const h = Math.min(w * 1.5, Math.max(8, Math.round((w * img.naturalHeight) / img.naturalWidth)));
+/** Logo beserta ruang kosong di kirinya, jadi pratinjau dan kertas memakai gambar yang sama. */
+function siapkanLogo(a: Arsip): MonoBitmap | undefined {
+  const s = susunStruk(a.usaha, a.setelan, a.trx);
+  const b = s.baris.find((x) => x.jenis === 'logo');
+  if (!gambarLogo || b?.jenis !== 'logo') return undefined;
+  const { x: kiri, w, h } = tataLogo(a.usaha, s.lebar, gambarLogo.naturalWidth, gambarLogo.naturalHeight, b.rata);
   const c = document.createElement('canvas');
-  c.width = w; c.height = h;
+  c.width = Math.ceil((kiri + w) / 8) * 8; c.height = h;
   const x = c.getContext('2d')!;
-  x.fillStyle = '#fff'; x.fillRect(0, 0, w, h); x.drawImage(img, 0, 0, w, h);
-  return ditherRgbaToMonoBitmap(x.getImageData(0, 0, w, h).data, w, h, { method: 'floyd-steinberg', threshold: 128, invert: false });
+  x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, h); x.drawImage(gambarLogo, kiri, 0, w, h);
+  return ditherRgbaToMonoBitmap(x.getImageData(0, 0, c.width, h).data, c.width, h, { method: 'floyd-steinberg', threshold: 128, invert: false });
+}
+async function muatLogo(src: string): Promise<void> {
+  const nomor = ++muatan;
+  const img = src ? await muatGambar(src).catch(() => undefined) : undefined;
+  if (nomor === muatan) gambarLogo = img;
 }
 
 /** Menggambar struk pada resolusi kepala cetak (384 atau 576 titik). */
@@ -84,7 +92,7 @@ function gambar(a: Arsip, salinan: boolean, bmp?: MonoBitmap): HTMLCanvasElement
   for (const b of s.baris) {
     if (b.jenis === 'logo' && bmp) {
       const data = new ImageData(new Uint8ClampedArray(monoBitmapToRgba(bmp)), bmp.widthPx, bmp.heightPx);
-      x.putImageData(data, b.rata === 'center' ? Math.round((c.width - bmp.widthPx) / 2) : tepi, y);
+      x.putImageData(data, tepi, y);
     } else if (b.jenis === 'garis') {
       x.fillRect(tepi, y + 6, b.kolom * s.lebarSel, b.tebal);
     } else if (b.jenis === 'teks') {
@@ -116,6 +124,8 @@ const aktif = (): Arsip => terkunci ?? { usaha, setelan, trx };
 function segarkan(): void {
   const a = aktif();
   const salinan = terkunci !== null;
+  logo = siapkanLogo(a);
+  susunLogo(a);
   const img = $<HTMLImageElement>('pratinjau');
   img.src = gambar(a, salinan, logo).toDataURL();
   img.className = `k${a.setelan.kertas}`;
@@ -144,6 +154,28 @@ function susunForm(): void {
   });
 }
 
+/** Menyamakan penggeser logo dengan struk yang sedang tampil. */
+function susunLogo(a: Arsip): void {
+  $('atur-logo').hidden = !gambarLogo;
+  if (!gambarLogo) return;
+  const pakai = PAKAI_LOGO[a.setelan.format];
+  const { lebar, baris } = susunStruk(a.usaha, a.setelan, a.trx);
+  const b = baris.find((x) => x.jenis === 'logo');
+  const t = tataLogo(a.usaha, lebar, gambarLogo.naturalWidth, gambarLogo.naturalHeight, b?.jenis === 'logo' ? b.rata : 'center');
+  const ukuran = a.usaha.logoUkuran ?? Math.round((t.w / lebar) * 100);
+  const posisi = a.usaha.logoPosisi ?? (b?.jenis === 'logo' && b.rata === 'left' ? 0 : 50);
+  $('l-ukuran').value = String(ukuran); $('l-ukuran').disabled = !pakai;
+  $('l-posisi').value = String(posisi); $('l-posisi').disabled = !pakai || t.w >= lebar;
+  $('n-ukuran').textContent = `${ukuran}%`;
+  $('n-posisi').textContent = posisi === 50 ? 'tengah' : posisi === 0 ? 'kiri' : posisi === 100 ? 'kanan' : `${posisi}%`;
+  $<HTMLButtonElement>('logo-bawaan').disabled = a.usaha.logoUkuran === undefined && a.usaha.logoPosisi === undefined;
+  const mini = $<HTMLCanvasElement>('logo-mini');
+  mini.hidden = !logo;
+  if (!logo) return;
+  mini.width = lebar; mini.height = logo.heightPx;
+  mini.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(monoBitmapToRgba(logo)), logo.widthPx, logo.heightPx), 0, 0);
+}
+
 function susunRiwayat(): void {
   const wadah = $('riwayat');
   if (!riwayat.length) { wadah.textContent = 'Belum ada struk yang dicetak.'; return; }
@@ -157,7 +189,7 @@ function susunRiwayat(): void {
 }
 async function buka(a: Arsip): Promise<void> {
   terkunci = a;
-  logo = await siapkanLogo(a.usaha.logo, a.setelan.kertas).catch(() => undefined);
+  await muatLogo(a.usaha.logo);
   segarkan();
   pesan(`Nota ${a.trx.nomor || 'tanpa nomor'} dibuka. Cetakannya bertanda SALINAN.`);
 }
@@ -265,7 +297,7 @@ $('u-penutup').addEventListener('input', () => { usaha.penutup = $('u-penutup').
 $('penutup-bawaan').addEventListener('click', () => { delete usaha.penutup; simpan('usaha', usaha); susunForm(); segarkan(); });
 async function gantiLogo(src: string): Promise<void> {
   usaha.logo = src; simpan('usaha', usaha);
-  if (!terkunci) logo = await siapkanLogo(src, setelan.kertas).catch(() => undefined);
+  if (!terkunci) await muatLogo(src);
   segarkan();
 }
 $('u-logo').addEventListener('change', async () => {
@@ -274,7 +306,7 @@ $('u-logo').addEventListener('change', async () => {
   const url = URL.createObjectURL(f);
   try {
     const img = await muatGambar(url);
-    const skala = Math.min(1, 480 / img.naturalWidth);
+    const skala = Math.min(1, 576 / img.naturalWidth);
     const c = document.createElement('canvas');
     c.width = Math.round(img.naturalWidth * skala); c.height = Math.round(img.naturalHeight * skala);
     c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
@@ -283,6 +315,16 @@ $('u-logo').addEventListener('change', async () => {
   finally { URL.revokeObjectURL(url); $('u-logo').value = ''; }
 });
 $('hapus-logo').addEventListener('click', () => void gantiLogo(''));
+/** Tata letak logo juga berlaku untuk struk yang sedang terbuka, termasuk cetakan salinannya. */
+function aturLogo(ubah: Pick<Usaha, 'logoUkuran' | 'logoPosisi'>): void {
+  Object.assign(usaha, ubah);
+  if (terkunci) terkunci = { ...terkunci, usaha: { ...terkunci.usaha, ...ubah } };
+  segarkan();
+}
+$('l-ukuran').addEventListener('input', () => aturLogo({ logoUkuran: Number($('l-ukuran').value) }));
+$('l-posisi').addEventListener('input', () => aturLogo({ logoPosisi: Number($('l-posisi').value) }));
+for (const id of ['l-ukuran', 'l-posisi']) $(id).addEventListener('change', () => simpan('usaha', usaha));
+$('logo-bawaan').addEventListener('click', () => { aturLogo({ logoUkuran: undefined, logoPosisi: undefined }); simpan('usaha', usaha); });
 
 function susunFormat(): void {
   const contoh: Omit<Arsip, 'setelan'> = {

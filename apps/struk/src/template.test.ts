@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bacaAngka, blangko, FORMAT_IDS, identitasResmi, keEscPos, periksa, susunStruk, type FormatId, type Kertas, type Setelan, type Transaksi, type Usaha } from './template';
+import { tataLogo, bacaAngka, blangko, FORMAT_IDS, identitasResmi, keEscPos, periksa, susunStruk, type FormatId, type Kertas, type Setelan, type Transaksi, type Usaha } from './template';
 
 const usaha: Usaha = { nama: 'POM MINI', alamat: 'JL. CONTOH\nPALU', telepon: '0800', logo: '' };
 const trx: Transaksi = {
@@ -110,4 +110,27 @@ it('membaca angka format Indonesia', () => {
   expect(bacaAngka('1.250.000')).toBe(1250000);
   expect(bacaAngka('1,5')).toBe(1.5);
   expect(bacaAngka('')).toBe(0);
+});
+
+describe('tata letak logo', () => {
+  it('bawaan mengikuti format', () => {
+    expect(tataLogo(usaha, 384, 200, 100, 'center')).toEqual({ x: 112, w: 160, h: 80 });
+    expect(tataLogo(usaha, 576, 200, 100, 'left')).toEqual({ x: 0, w: 240, h: 120 });
+  });
+  it('ukuran dan letak bisa diatur tanpa keluar kertas', () => {
+    const u = (logoUkuran: number, logoPosisi: number) => tataLogo({ ...usaha, logoUkuran, logoPosisi }, 384, 200, 100, 'left');
+    expect(u(50, 100)).toEqual({ x: 192, w: 192, h: 96 });
+    expect(u(100, 100)).toEqual({ x: 0, w: 384, h: 192 });
+    expect(u(999, -5)).toEqual({ x: 0, w: 384, h: 192 });
+  });
+  it('logo tinggi tetap sebanding', () => {
+    expect(tataLogo({ ...usaha, logoUkuran: 100 }, 384, 100, 300, 'left')).toEqual({ x: 0, w: 192, h: 576 });
+  });
+  it('logo di atas 240 baris dikirim bertahap', () => {
+    const logo = { widthPx: 8, heightPx: 500, widthBytes: 1, data: new Uint8Array(500).fill(1) };
+    const s = { baris: [{ jenis: 'logo' as const, rata: 'center' as const }], kolom: 32, font: 'A' as const, lebarSel: 12, lebar: 384 };
+    const b = keEscPos(s, false, logo);
+    const tinggi = [...b.keys()].filter((i) => b[i] === 0x1d && b[i + 1] === 0x76).map((i) => b[i + 6]! + b[i + 7]! * 256);
+    expect(tinggi).toEqual([240, 240, 20]);
+  });
 });

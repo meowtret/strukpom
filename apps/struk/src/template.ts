@@ -4,7 +4,10 @@ export type FormatId = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
 export type Kertas = 58 | 80;
 export type Kolom = 'shift' | 'pompa' | 'selang' | 'operator' | 'bayar' | 'plat' | 'odometer';
 
-export interface Usaha { nama: string; alamat: string; telepon: string; penutup?: string; logo: string }
+export interface Usaha { nama: string; alamat: string; telepon: string; penutup?: string; logo: string;
+  /** Lebar logo dalam persen lebar cetak, dan letaknya: 0 paling kiri, 100 paling kanan. Kosong = bawaan. */
+  logoUkuran?: number; logoPosisi?: number;
+}
 export interface Setelan { kertas: Kertas; format: FormatId; potong: boolean }
 export interface Transaksi {
   nomor: string;
@@ -249,6 +252,25 @@ function garisBitmap(widthPx: number, tebal: number): MonoBitmap {
   return { widthPx: w * 8, heightPx: tebal, widthBytes: w, data: new Uint8Array(w * tebal).fill(0xff) };
 }
 
+/** Ukuran dan letak logo (titik) di kertas selebar `lebar`; perbandingan sisi gambar tidak berubah. */
+export function tataLogo(u: Usaha, lebar: number, asliW: number, asliH: number, rata: Rata): { x: number; w: number; h: number } {
+  const batas = (n: number, bawah: number, atas: number) => Math.min(atas, Math.max(bawah, n));
+  const minta = u.logoUkuran === undefined ? (lebar > 400 ? 240 : 160) : (lebar * batas(u.logoUkuran, 10, 100)) / 100;
+  const skala = Math.min(minta / asliW, (lebar * 1.5) / asliH);
+  const w = Math.max(1, Math.min(lebar, Math.round(asliW * skala)));
+  const h = Math.max(1, Math.round(asliH * skala));
+  const posisi = batas(u.logoPosisi ?? (rata === 'center' ? 50 : 0), 0, 100);
+  return { x: Math.round(((lebar - w) * posisi) / 100), w, h };
+}
+
+/** Logo tinggi dikirim bertahap, karena sebagian printer murah menolak gambar di atas 255 baris. */
+function* pitaLogo(l: MonoBitmap): Generator<MonoBitmap> {
+  for (let y = 0; y < l.heightPx; y += 240) {
+    const n = Math.min(240, l.heightPx - y);
+    yield { ...l, heightPx: n, data: l.data.slice(y * l.widthBytes, (y + n) * l.widthBytes) };
+  }
+}
+
 /** Byte ESC/POS dari susunan baris yang sama dengan pratinjau. */
 export function keEscPos(s: Struk, potong: boolean, logo?: MonoBitmap): Uint8Array {
   const o: number[] = [0x1b, 0x40, 0x1b, 0x74, 0x00, 0x1b, 0x4d, s.font === 'B' ? 1 : 0];
@@ -258,8 +280,8 @@ export function keEscPos(s: Struk, potong: boolean, logo?: MonoBitmap): Uint8Arr
     else if (b.jenis === 'garis') o.push(0x1b, 0x61, 0, ...encodeGsV0(garisBitmap(b.kolom * s.lebarSel, b.tebal)), 0x1b, 0x4a, 8);
     else if (b.jenis === 'logo') {
       if (!logo) continue;
-      o.push(0x1b, 0x61, b.rata === 'center' ? 1 : 0);
-      for (const x of encodeGsV0(logo)) o.push(x);
+      o.push(0x1b, 0x61, 0); // letak kiri-kanan sudah termasuk di dalam gambar
+      for (const pita of pitaLogo(logo)) for (const x of encodeGsV0(pita)) o.push(x);
       o.push(0x0a, 0x1b, 0x61, 0);
     } else {
       o.push(0x1b, 0x61, b.rata === 'center' ? 1 : 0, 0x1b, 0x45, b.bold ? 1 : 0);

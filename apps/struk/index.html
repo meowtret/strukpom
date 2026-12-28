@@ -16,6 +16,12 @@
     <label>Telepon (tercetak di Format 8 dan 9)<input id="u-telepon" inputmode="tel"></label>
     <div class="row"><label class="btn">Pilih logo<input type="file" id="u-logo" accept="image/*" hidden></label>
     <button type="button" id="hapus-logo" class="btn">Hapus logo</button></div>
+    <div id="atur-logo" hidden>
+      <label><span class="nilai">Ukuran logo <output id="n-ukuran"></output></span><input type="range" id="l-ukuran" min="10" max="100"></label>
+      <label><span class="nilai">Geser kiri atau kanan <output id="n-posisi"></output></span><input type="range" id="l-posisi" min="0" max="100"></label>
+      <canvas id="logo-mini" aria-hidden="true"></canvas>
+      <button type="button" id="logo-bawaan" class="btn">Kembalikan ukuran dan letak bawaan</button>
+    </div>
     <p class="ket">Format 5 dan 8 tidak memakai logo.</p>
   </details>
   <fieldset id="f-format"><legend>Format struk</legend><div id="formats"></div>
